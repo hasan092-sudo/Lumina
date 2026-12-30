@@ -45,7 +45,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -95,7 +97,8 @@ class LockActivity : ComponentActivity() {
         setContent {
             LuminaTheme {
                 if (simulation) {
-                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.fillMaxSize().previewCloseGestures { finish() }) {
                         LockScreen(settings = settings, onDismiss = { finish() },
                             onShortcut = { openShortcut(it) }, startExpanded = true)
                         androidx.compose.material3.Text(
@@ -114,6 +117,15 @@ class LockActivity : ComponentActivity() {
                             contentAlignment = Alignment.Center) {
                             androidx.compose.material3.Text("✕", color = Color.White, fontSize = 20.sp)
                         }
+                    }
+                } else if (preview) {
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.fillMaxSize().previewCloseGestures { finish() }) {
+                        LockScreen(
+                            settings = settings,
+                            onDismiss = { finish() },
+                            onShortcut = { openShortcut(it) },
+                        )
                     }
                 } else {
                     LockScreen(
@@ -377,5 +389,49 @@ private fun ShortcutButton(iconRes: Int, label: String, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(iconRes), contentDescription = null, tint = Color.White, modifier = Modifier.size(27.dp))
+    }
+}
+
+/**
+ * Full-screen preview close gestures: swipe in from EITHER edge (28dp zones,
+ * same logic as in-app swipe-back) or swipe down from the top zone.
+ * Only edge/top-zone touches are claimed, so jelly pull and swipe-up
+ * dismiss inside the preview keep working.
+ */
+fun Modifier.previewCloseGestures(onClose: () -> Unit): Modifier = pointerInput(Unit) {
+    val edgePx = SwipeBackLogic.EDGE_DP * density
+    val topZonePx = 90f * density
+    val slop = viewConfiguration.touchSlop
+    awaitPointerEventScope {
+        while (true) {
+            val down = awaitPointerEvent(PointerEventPass.Initial)
+                .changes.firstOrNull { it.pressed } ?: continue
+            val direction = SwipeBackLogic.edgeDirection(down.position.x, size.width.toFloat(), edgePx)
+            val fromTop = down.position.y <= topZonePx
+            if (direction == 0 && !fromTop) continue
+            val tracker = VelocityTracker()
+            tracker.addPosition(down.uptimeMillis, down.position)
+            var dx = 0f; var dy = 0f; var claimed = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null || !change.pressed) break
+                val delta = change.positionChange()
+                dx += delta.x; dy += delta.y
+                tracker.addPosition(change.uptimeMillis, change.position)
+                val horizontal = direction != 0 &&
+                    SwipeBackLogic.isHorizontalIntent(dx, dy, slop, direction)
+                val vertical = fromTop && dy > slop && dy > kotlin.math.abs(dx) * 1.4f
+                if (horizontal || vertical) claimed = true
+                if (claimed) change.consume()
+            }
+            if (!claimed) continue
+            val v = tracker.calculateVelocity()
+            val edgeCommit = direction != 0 &&
+                SwipeBackLogic.shouldCommit(dx, v.x, size.width.toFloat(), direction)
+            val downCommit = fromTop &&
+                (dy >= size.height * 0.18f || (v.y >= SwipeBackLogic.FLING_VELOCITY && dy > slop * 3))
+            if (edgeCommit || downCommit) onClose()
+        }
     }
 }

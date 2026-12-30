@@ -34,57 +34,84 @@ class UiTest {
     private val shotDir = File("../screenshots").apply { mkdirs() }
     private val fixed = LocalDateTime.of(2026, 12, 30, 2, 16)
 
-    @Test fun homeScreenshotAndNavigationTapThrough() {
-        var nav: Screen? = null
+    @Test fun homeTabScreenshotChipsAndAddPhoto() {
+        var goTo: Tab? = null
         composeRule.setContent { LuminaTheme {
-            HomeScreen(LuminaSettings(dynamicEffect = 0, tiltEnabled = false), update = {}, onNavigate = { nav = it })
+            HomeTab(LuminaSettings(dynamicEffect = 4, tiltEnabled = false),
+                update = {}, onGoTo = { goTo = it },
+                scrollState = androidx.compose.foundation.ScrollState(0))
         } }
         composeRule.mainClock.advanceTimeBy(3000)
-        composeRule.onRoot().captureRoboImage(File(shotDir, "home.png"))
+        composeRule.onRoot().captureRoboImage(File(shotDir, "tab-home.png"))
         composeRule.onNodeWithText("Lumina").assertExists()
+        composeRule.onNodeWithContentDescription("Add or change photo").assertIsDisplayed()
         composeRule.onNodeWithText("Effect is OFF").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Wallpaper").performScrollTo().performClick()
-        assertEquals(Screen.Wallpaper, nav)
-        composeRule.onNodeWithText("Edit & decoration").performScrollTo().performClick()
-        assertEquals(Screen.Editor, nav)
-        composeRule.onNodeWithText("Customize").performScrollTo().performClick()
-        assertEquals(Screen.Customize, nav)
-        composeRule.onNodeWithText("Permissions & how it works").performScrollTo().performClick()
-        assertEquals(Screen.Permissions, nav)
+        composeRule.onNodeWithText("Preview — shake your device").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Setup Effect Wiggle").performScrollTo().performClick()
+        assertEquals(Tab.Effects, goTo)
+        composeRule.onNodeWithContentDescription("Setup Clock 24-hour").performScrollTo().performClick()
+        assertEquals(Tab.Clock, goTo)
     }
 
-    @Test fun wallpaperCustomizePermissionsTapThrough() {
+    @Test fun bottomNavAndSwipeBackContainerScreenshot() {
+        var selected: Tab? = null
+        composeRule.setContent { LuminaTheme {
+            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                    SwipeBackContainer(enabled = true, onBack = {}, testOffsetPx = 260f) {
+                        HomeTab(LuminaSettings(dynamicEffect = 0, tiltEnabled = false),
+                            update = {}, onGoTo = {},
+                            scrollState = androidx.compose.foundation.ScrollState(0))
+                    }
+                }
+                BottomNav(Tab.Effects) { selected = it }
+            }
+        } }
+        composeRule.mainClock.advanceTimeBy(1500)
+        composeRule.onRoot().captureRoboImage(File(shotDir, "swipe-back-mid.png"))
+        listOf("Home", "Wallpaper", "Effects", "Decorate", "Clock").forEach { label ->
+            composeRule.onNodeWithContentDescription("Tab $label").assertIsDisplayed()
+        }
+        composeRule.onNodeWithContentDescription("Tab Decorate").performClick()
+        assertEquals(Tab.Decorate, selected)
+    }
+
+    @Test fun wallpaperTabTapThrough() {
         composeRule.setContent { LuminaTheme {
             var s by remember { mutableStateOf(LuminaSettings(dynamicEffect = 0, tiltEnabled = false)) }
-            WallpaperScreen(s, update = { s = it }) {}
+            WallpaperTab(s, update = { s = it },
+                scrollState = androidx.compose.foundation.ScrollState(0))
         } }
-        composeRule.onNodeWithText("Choose my photo").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Deep Ocean").performClick()
+        composeRule.onNodeWithContentDescription("Add or change photo").assertIsDisplayed()
+        composeRule.onNodeWithText("Source").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Wallpaper source Built-in")
+            .performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Deep Ocean").performScrollTo().performClick()
         composeRule.onNodeWithText("Wallpaper zoom").performScrollTo().assertIsDisplayed()
-        composeRule.onRoot().captureRoboImage(File(shotDir, "wallpaper.png"))
+        composeRule.onNodeWithText("Pinch crop").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Drag clock").performScrollTo().assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage(File(shotDir, "tab-wallpaper.png"))
     }
 
-    @Test fun customizeTapThrough() {
+    @Test fun clockTabTapThrough() {
         composeRule.setContent { LuminaTheme {
             var s by remember { mutableStateOf(LuminaSettings(dynamicEffect = 0, tiltEnabled = false)) }
-            CustomizeScreen(s, update = { s = it }) {}
+            ClockTab(s, update = { s = it }, resumeTick = 0,
+                scrollState = androidx.compose.foundation.ScrollState(0), onResetAll = {})
         } }
+        composeRule.onNodeWithContentDescription("Add or change photo").assertIsDisplayed()
         composeRule.onNodeWithText("Clock size").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Time format 12-hour · 0216 AM")
+            .performScrollTo().performClick()
+        composeRule.onNodeWithText("Glass opacity").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Tint Sky").performScrollTo().performClick()
-        composeRule.onNodeWithContentDescription("12-hour · 0216 AM").performScrollTo().performClick()
-        composeRule.onNodeWithText("Show date").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Refraction").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("AOD intro").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Light sweep").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Phone & camera shortcuts").performScrollTo().assertIsDisplayed()
-        composeRule.onRoot().captureRoboImage(File(shotDir, "customize.png"))
-    }
-
-    @Test fun permissionsTapThrough() {
-        composeRule.setContent { LuminaTheme { PermissionsScreen(0) {} } }
-        composeRule.onNodeWithText("Notifications").assertIsDisplayed()
-        composeRule.onNodeWithText("Full-screen clock").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Tilt & shake effect").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Notifications").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("How it works — honestly").performScrollTo().assertIsDisplayed()
-        composeRule.onRoot().captureRoboImage(File(shotDir, "permissions.png"))
+        composeRule.onNodeWithText("Reset all settings").performScrollTo().assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage(File(shotDir, "tab-clock.png"))
     }
 
     @Test fun settingsPersistRoundTrip() {
@@ -146,41 +173,35 @@ class UiTest {
         composeRule.onRoot().captureRoboImage(File(shotDir, "lock-rose-12h.png"))
     }
 
-    @Test fun editorTapThroughApplyCancel() {
+    @Test fun effectsTabAutoSaveTapThrough() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-        var applied: LuminaSettings? = null
-        var backed = false
+        var saved: LuminaSettings? = null
         composeRule.setContent { LuminaTheme {
-            EditorScreen(LuminaSettings(dynamicEffect = 0, tiltEnabled = false),
-                onApply = { applied = it }, onBack = { backed = true })
+            var s by remember { mutableStateOf(LuminaSettings(dynamicEffect = 0, tiltEnabled = false)) }
+            EffectsTab(s, update = { s = it; saved = it },
+                scrollState = androidx.compose.foundation.ScrollState(0))
         } }
-        composeRule.onNodeWithText("Cancel").assertIsDisplayed()
-        composeRule.onNodeWithText("Apply").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Add or change photo").assertIsDisplayed()
+        composeRule.onNodeWithText("Combinations").assertExists()
         composeRule.onNodeWithContentDescription("Effect Waves").assertExists()
         composeRule.onNodeWithContentDescription("Effect Water Drop").assertExists()
         composeRule.onNodeWithContentDescription("Effect Liquid Glass").assertExists()
-        composeRule.onNodeWithContentDescription("Effect area Custom brush").performScrollTo().performClick()
+        // Auto-save: choosing an effect writes through immediately, no Apply.
+        composeRule.onNodeWithContentDescription("Effect area Custom brush")
+            .performScrollTo().performClick()
+        assertEquals(1, saved?.effectArea)
         composeRule.onNodeWithText("Brush size").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Clear painted area").performScrollTo().performClick()
-        composeRule.onNodeWithText("Refraction").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Tilt & shake effect").performScrollTo().assertIsDisplayed()
-        composeRule.onRoot().captureRoboImage(File(shotDir, "editor.png"))
-        // Cancel discards the draft.
-        composeRule.onNodeWithText("Cancel").performScrollTo().performClick()
-        assertTrue(backed)
-        assertEquals(null, applied)
-        // Apply persists draft choices through the callback.
-        composeRule.onNodeWithText("Apply").performScrollTo().performClick()
-        assertEquals(1, applied?.effectArea)
+        composeRule.onNodeWithText("Depth — clock behind subject").performScrollTo().assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage(File(shotDir, "tab-effects.png"))
         WallpaperStore.maskFile(context, "aurora").delete()
     }
 
-    @Test fun editorEffectChoiceScreenshot() {
-        // Choosing a dynamic effect starts the live loop: manual clock, capture, done.
+    @Test fun effectsWiggleScreenshot() {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent { LuminaTheme {
-            EditorScreen(LuminaSettings(dynamicEffect = 2, tiltEnabled = false),
-                onApply = {}, onBack = {})
+            EffectsTab(LuminaSettings(dynamicEffect = 2, tiltEnabled = false),
+                update = {}, scrollState = androidx.compose.foundation.ScrollState(0))
         } }
         composeRule.mainClock.advanceTimeBy(300)
         composeRule.onRoot().captureRoboImage(File(shotDir, "editor-waves.png"))
@@ -287,39 +308,45 @@ class UiTest {
         composeRule.onRoot().captureRoboImage(File(shotDir, "lock-flip.png"))
     }
 
-    @Test fun editorWiggleAndCombinationsTapThrough() {
-        var applied: LuminaSettings? = null
+    @Test fun effectsWiggleCombinationsAndDecorateTapThrough() {
+        var saved: LuminaSettings? = null
+        var decorate by mutableStateOf(false)
         composeRule.setContent { LuminaTheme {
-            EditorScreen(LuminaSettings(dynamicEffect = 0, tiltEnabled = false),
-                onApply = { applied = it }, onBack = {})
+            var s by remember { mutableStateOf(LuminaSettings(dynamicEffect = 0, tiltEnabled = false)) }
+            if (!decorate) {
+                EffectsTab(s, update = { s = it; saved = it },
+                    scrollState = androidx.compose.foundation.ScrollState(0))
+            } else {
+                DecorateTab(s, update = { s = it; saved = it },
+                    scrollState = androidx.compose.foundation.ScrollState(0))
+            }
         } }
-        composeRule.onNodeWithText("Combinations").assertExists()
         composeRule.onNodeWithContentDescription("Combination Wiggle Pop")
             .performScrollTo().performClick()
+        assertEquals(4, saved?.dynamicEffect)
         composeRule.onNodeWithContentDescription("Effect Wiggle").performScrollTo().performClick()
         composeRule.onNodeWithText("Wiggle strength").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Bounciness").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Test wiggle — shake the jelly").performScrollTo().performClick()
-        composeRule.onNodeWithText("Depth — clock behind subject").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Filter Film").performScrollTo().performClick()
-        // Sticker tray sits in a horizontal row: scroll the page by its heading
-        // first, otherwise performScrollTo only scrolls the row sideways.
-        composeRule.onNodeWithText("Pet companion").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Add sticker Star").performClick()
-        composeRule.onNodeWithText("Delete selected sticker").assertExists()
-        composeRule.onNodeWithText("Pet companion").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Custom text input").performScrollTo().assertIsDisplayed()
         composeRule.onRoot().captureRoboImage(File(shotDir, "editor-wiggle.png"))
-        composeRule.onNodeWithText("Apply").performScrollTo().performClick()
-        assertEquals(4, applied?.dynamicEffect)
-        assertEquals(1, applied?.filterIndex)
-        assertTrue((applied?.stickerData ?: "").isNotBlank())
+        decorate = true
+        composeRule.onNodeWithContentDescription("Add or change photo").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Filter Film").performScrollTo().performClick()
+        assertEquals(1, saved?.filterIndex)
+        composeRule.onNodeWithText("Show pet companion").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Add sticker Star")
+            .performScrollTo().performClick()
+        assertTrue((saved?.stickerData ?: "").isNotBlank())
+        composeRule.onNodeWithText("Delete selected sticker").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Custom text input").performScrollTo().assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage(File(shotDir, "tab-decorate.png"))
     }
 
     @Test fun wallpaperSourceTapThrough() {
         composeRule.setContent { LuminaTheme {
             var s by remember { mutableStateOf(LuminaSettings(dynamicEffect = 0, tiltEnabled = false)) }
-            WallpaperScreen(s, update = { s = it }) {}
+            WallpaperTab(s, update = { s = it },
+                scrollState = androidx.compose.foundation.ScrollState(0))
         } }
         composeRule.onNodeWithContentDescription("Wallpaper source Flip Cards")
             .performScrollTo().performClick()

@@ -4,7 +4,29 @@ Original Android app (package `com.shahriar.lumina`) that brings the
 OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects to
 any phone. All effects are original code; no copied assets or branding.
 
-## Effects (v1.1.0)
+## Layout (v1.2.0) — the diagram
+
+Bottom navigation, five tabs in serial order, everything auto-saves
+instantly (no Cancel/Apply). Swipe in from **either** screen edge — or use
+the system back gesture — to go back through the tabs you visited.
+"Add / change photo" sits on the preview of **every** tab; changing the
+photo never resets effects, stickers, pet, text or clock settings, and
+cancelling the picker changes nothing.
+
+1. **Home** — live hero preview (tap = full screen), Effect ON/OFF,
+   "Preview — shake your device", setup summary chips that jump to tabs.
+2. **Wallpaper** — sticky preview; ① Source (Photo / Flip Cards / Video /
+   Built-in) ② Choose ③ Frame (zoom, dim, pinch crop, drag clock).
+3. **Effects** — sticky preview; ① Combinations ② Effect picker
+   (Wiggle, Glint, Glowing, Water Drop, Waves, Liquid Glass, None)
+   ③ Selected effect's controls ④ Effect area (Full / Custom brush)
+   ⑤ Depth.
+4. **Decorate** — sticky preview; ① Filters ② Stickers ③ Pet companion
+   ④ Your text.
+5. **Clock** — ① Clock ② Glass ③ Animation ④ Permissions & how it works,
+   plus Reset all.
+
+## Effects
 
 - **Wiggle** — the wallpaper photo itself deforms through a jelly mesh:
   gently shake the phone and the selected area wobbles, bulges and springs
@@ -47,9 +69,9 @@ any phone. All effects are original code; no copied assets or branding.
 - Plus everything from v1.0.0: black AOD-style intro springs into huge
   full-width translucent glass digits (wallpaper inside digits is blurred,
   brightened and offset — refraction — with a bright edge highlight); own
-  photo or built-in wallpapers; editor with Cancel/Apply, drag clock,
-  pinch crop, Water Drop / Waves / Liquid Glass effects, refraction
-  slider, Full/Custom brush effect area; customize size/glass/tint/12-24h.
+  photo or built-in wallpapers; drag clock, pinch crop, Water Drop /
+  Waves / Liquid Glass effects, refraction slider, Full/Custom brush
+  effect area; customize size/glass/tint/12-24h.
 
 ## Honest limits
 
