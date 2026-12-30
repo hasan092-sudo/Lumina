@@ -77,6 +77,23 @@ object WallpaperStore {
         }
     }
 
+    /** Rotate per EXIF so portrait phone photos don't land sideways. */
+    internal fun exifRotated(context: Context, uri: Uri, bmp: Bitmap): Bitmap =
+        runCatching {
+            val exif = context.contentResolver.openInputStream(uri)?.use {
+                android.media.ExifInterface(it) } ?: return bmp
+            val deg = when (exif.getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL)) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+            if (deg == 0f) bmp else Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height,
+                android.graphics.Matrix().apply { postRotate(deg) }, true)
+        }.getOrDefault(bmp)
+
     /** Copy a picked photo into app storage (downscaled) so it survives. Returns true on success. */
     fun saveCustom(context: Context, uri: Uri): Boolean = runCatching {
         context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -88,7 +105,8 @@ object WallpaperStore {
         val bmp = context.contentResolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
         } ?: return false
-        FileOutputStream(customFile(context)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        FileOutputStream(customFile(context)).use {
+            exifRotated(context, uri, bmp).compress(Bitmap.CompressFormat.JPEG, 90, it) }
         cacheKey = null; blurKey = null
         true
     }.getOrDefault(false)
@@ -160,7 +178,7 @@ object WallpaperStore {
                         BitmapFactory.Options().apply { inSampleSize = sample }) }
                     ?: return@runCatching false
                 FileOutputStream(flipFile(context, count)).use {
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                    exifRotated(context, uri, bmp).compress(Bitmap.CompressFormat.JPEG, 90, it) }
                 true
             }.getOrDefault(false)
             if (ok) count++

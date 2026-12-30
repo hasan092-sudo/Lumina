@@ -57,6 +57,10 @@ data class LuminaSettings(
     val textColorIndex: Int = 0,
     val textX: Float = 0.5f, val textY: Float = 0.62f, // 0..1 position
     val aodStyle: Int = 0,                // 0 Small clock,1 Big outline,2 Clock+date
+    // Bumped on EVERY media change (photo/flip/video). Previews key their
+    // bitmap remembers on this, so replacing a photo refreshes in place
+    // even though wallpaperId stays "custom" (v1.3 stale-preview bug).
+    val mediaRev: Long = 0,
 ) {
     fun coerced() = copy(
         zoom = zoom.coerceIn(1f, 2f), dim = dim.coerceIn(0f, 0.7f),
@@ -157,6 +161,7 @@ class SettingsStore(context: Context) {
         textColorIndex = prefs.getInt("textColorIndex", 0),
         textX = prefs.getFloat("textX", 0.5f), textY = prefs.getFloat("textY", 0.62f),
         aodStyle = prefs.getInt("aodStyle", 0),
+        mediaRev = prefs.getLong("mediaRev", 0L),
     ).coerced()
     }
 
@@ -189,7 +194,7 @@ class SettingsStore(context: Context) {
             .putString("customText", c.customText).putInt("textStyle", c.textStyle)
             .putFloat("textSize", c.textSize).putInt("textColorIndex", c.textColorIndex)
             .putFloat("textX", c.textX).putFloat("textY", c.textY)
-            .putInt("aodStyle", c.aodStyle)
+            .putInt("aodStyle", c.aodStyle).putLong("mediaRev", c.mediaRev)
             .putBoolean("wiggleMigrated", true).apply()
     }
 }

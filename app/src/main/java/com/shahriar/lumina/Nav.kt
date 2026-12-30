@@ -191,11 +191,10 @@ fun SectionCard(
     Entrance(number) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(LuminaDesign.RadiusCard))
-            .background(LuminaDesign.CardGradient)
-            .border(1.dp, Brush.linearGradient(listOf(
-                Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f),
-                Accent2.copy(alpha = 0.18f))), RoundedCornerShape(LuminaDesign.RadiusCard))
-            .padding(18.dp),
+            .background(Color.White.copy(alpha = 0.055f))
+            .border(1.dp, Color.White.copy(alpha = 0.09f),
+                RoundedCornerShape(LuminaDesign.RadiusCard))
+            .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -425,6 +424,7 @@ fun SwipeBackContainer(
  */
 object PhotoApply {
     fun applied(settings: LuminaSettings): LuminaSettings =
-        settings.copy(wallpaperId = "custom", wallpaperSource = 0)
+        settings.copy(wallpaperId = "custom", wallpaperSource = 0,
+            mediaRev = settings.mediaRev + 1)
     fun cancelled(settings: LuminaSettings): LuminaSettings = settings
 }

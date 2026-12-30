@@ -136,15 +136,15 @@ class MainActivity : ComponentActivity() {
  * swipe-back from BOTH edges + system back walk the visit history.
  */
 @Composable
-fun LuminaApp(resumeTick: Int = 0) {
+fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home) {
     val context = LocalContext.current
     val store = remember { SettingsStore(context) }
     var settings by remember { mutableStateOf(store.load()) }
     val history = remember { NavHistory() }
-    var tab by remember { mutableStateOf(Tab.Home) }
-    var brushFocusSignal by remember { mutableIntStateOf(0) }
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initialTab) }
+    val editor = remember { EditorState() }
+    var sheetExpanded by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
-    // One scroll state per tab: position survives tab switches.
     val scrollStates = remember { Tab.entries.associateWith { ScrollState(0) } }
 
     fun update(next: LuminaSettings) {
@@ -159,7 +159,7 @@ fun LuminaApp(resumeTick: Int = 0) {
     LaunchedEffect(Unit) { if (settings.enabled) runCatching { TriggerControl.start(context) } }
 
     fun goTo(next: Tab) {
-        if (next == tab) return
+        if (next == tab) { sheetExpanded = !sheetExpanded; return }
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         history.visit(next)
         tab = next
@@ -171,47 +171,131 @@ fun LuminaApp(resumeTick: Int = 0) {
             tab = prev
         }
     }
-    // System back gesture/button = same history walk; at Home it exits.
     BackHandler(enabled = history.canGoBack) { goBack() }
 
+    val gesture = when {
+        tab == Tab.Effects && editor.brushing -> PreviewGesture.Brush
+        tab == Tab.Wallpaper && editor.cropMode -> PreviewGesture.Crop
+        tab == Tab.Decorate -> PreviewGesture.DecorateDrag
+        else -> PreviewGesture.None
+    }
+    val holder = rememberMaskHolder(settings.wallpaperId)
     var splashDone by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = Ink) {
       Box(Modifier.fillMaxSize()) {
-        AuroraBackground()
         SwipeBackContainer(enabled = history.canGoBack, onBack = { goBack() }) {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                Box(Modifier.weight(1f)) {
-                    AnimatedContent(
-                        targetState = tab, label = "tab",
-                        transitionSpec = {
-                            val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                            (slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 320f)) { dir * it / 6 } + fadeIn())
-                                .togetherWith(slideOutHorizontally(
-                                    spring(dampingRatio = 0.85f, stiffness = 320f)) { -dir * it / 6 } + fadeOut())
-                        },
-                    ) { current ->
-                        when (current) {
-                            Tab.Home -> HomeTab(settings, { update(it) }, onGoTo = { goTo(it) },
-                                scrollState = scrollStates.getValue(Tab.Home))
-                            Tab.Wallpaper -> WallpaperTab(settings, { update(it) },
-                                scrollState = scrollStates.getValue(Tab.Wallpaper))
-                            Tab.Effects -> EffectsTab(settings, { update(it) },
-                                scrollState = scrollStates.getValue(Tab.Effects),
-                                focusBrushSignal = brushFocusSignal)
-                            Tab.Decorate -> DecorateTab(settings, { update(it) },
-                                scrollState = scrollStates.getValue(Tab.Decorate))
-                            Tab.Clock -> ClockTab(settings, { update(it) }, resumeTick,
-                                scrollState = scrollStates.getValue(Tab.Clock),
-                                onResetAll = {
-                                    val keepEnabled = settings.enabled
-                                    update(LuminaSettings(enabled = keepEnabled))
-                                    Toast.makeText(context, "Everything reset to defaults",
-                                        Toast.LENGTH_SHORT).show()
-                                })
+          Box(Modifier.fillMaxSize()) {
+        // 1) Full-screen live canvas — the photo IS the screen (video pattern).
+        CanvasPreview(
+            settings, { update(it) }, gesture = gesture,
+            hint = when (gesture) {
+                PreviewGesture.Brush -> "Brush over the area for the effect"
+                PreviewGesture.Crop -> "Pinch to crop · drag to reposition photo"
+                PreviewGesture.DecorateDrag -> "Drag stickers, pet or text to move them"
+                PreviewGesture.None -> null
+            },
+            maskHolder = holder, brushSize = editor.brushSize, eraser = editor.eraser,
+            selectedSticker = editor.selectedSticker,
+            testWiggleTrigger = editor.testTrigger,
+            onTapCanvas = if (gesture == PreviewGesture.None) ({
+                context.startActivity(Intent(context, LockActivity::class.java)
+                    .putExtra(LockActivity.EXTRA_PREVIEW, true))
+            }) else null,
+        )
+                // 2) Slim top bar over the canvas: logo + area + add-photo.
+                Row(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()
+                        .background(Brush.verticalGradient(listOf(
+                            Color.Black.copy(alpha = 0.42f), Color.Transparent)))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LogoMark(Modifier.size(44.dp))
+                    Spacer(Modifier.size(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (tab == Tab.Home) "Lumina" else tab.label,
+                            fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                            letterSpacing = (-0.3).sp)
+                        Text(when (tab) {
+                            Tab.Home -> "Liquid-glass lock clock"
+                            Tab.Wallpaper -> "Photo, flip cards or video"
+                            Tab.Effects -> "Shake the phone to feel it"
+                            Tab.Decorate -> "Filters, stickers, pet, words"
+                            Tab.Clock -> "Glass, motion, permissions"
+                        }, fontSize = 12.sp, color = Color.White.copy(alpha = 0.82f))
+                    }
+                    AddPhotoButton(settings, { update(it) })
+                }
+                // 3) Bottom sheet of controls + slim toolbar (video pattern).
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    val sheetH by androidx.compose.animation.core.animateDpAsState(
+                        if (sheetExpanded) 560.dp else 318.dp,
+                        spring(dampingRatio = 0.82f, stiffness = 300f), label = "sheet")
+                    Column(
+                        Modifier.fillMaxWidth().height(sheetH)
+                            .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
+                            .background(Brush.verticalGradient(listOf(
+                                Color(0xFF171B42).copy(alpha = 0.97f),
+                                Color(0xFF0B0E26).copy(alpha = 0.97f))))
+                            .border(1.dp, Brush.linearGradient(listOf(
+                                Color.White.copy(alpha = 0.28f),
+                                Accent2.copy(alpha = 0.22f))),
+                                RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)),
+                    ) {
+                        Box(Modifier.fillMaxWidth()
+                            .pressScale { sheetExpanded = !sheetExpanded }
+                            .semantics { contentDescription =
+                                if (sheetExpanded) "Collapse controls" else "Expand controls" }
+                            .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(width = 46.dp, height = 5.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.38f)))
+                        }
+                        AnimatedContent(
+                            targetState = tab, label = "sheet",
+                            transitionSpec = {
+                                val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                (slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 320f)) { dir * it / 5 } + fadeIn())
+                                    .togetherWith(slideOutHorizontally(
+                                        spring(dampingRatio = 0.85f, stiffness = 320f)) { -dir * it / 5 } + fadeOut())
+                            },
+                        ) { current ->
+                            Column(
+                                Modifier.fillMaxSize()
+                                    .verticalScroll(scrollStates.getValue(current))
+                                    .padding(horizontal = 18.dp)
+                                    .padding(bottom = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                when (current) {
+                                    Tab.Home -> HomeTab(settings, { update(it) },
+                                        onGoTo = { goTo(it) },
+                                        scrollState = scrollStates.getValue(Tab.Home))
+                                    Tab.Wallpaper -> WallpaperTab(settings, { update(it) },
+                                        scrollState = scrollStates.getValue(Tab.Wallpaper),
+                                        editor = editor)
+                                    Tab.Effects -> EffectsTab(settings, { update(it) },
+                                        scrollState = scrollStates.getValue(Tab.Effects),
+                                        editor = editor)
+                                    Tab.Decorate -> DecorateTab(settings, { update(it) },
+                                        scrollState = scrollStates.getValue(Tab.Decorate),
+                                        editor = editor)
+                                    Tab.Clock -> ClockTab(settings, { update(it) }, resumeTick,
+                                        scrollState = scrollStates.getValue(Tab.Clock),
+                                        onResetAll = {
+                                            val keepEnabled = settings.enabled
+                                            update(LuminaSettings(enabled = keepEnabled,
+                                                mediaRev = settings.mediaRev))
+                                            Toast.makeText(context, "Everything reset to defaults",
+                                                Toast.LENGTH_SHORT).show()
+                                        })
+                                }
+                            }
                         }
                     }
+                    BottomNav(tab) { goTo(it) }
                 }
-                BottomNav(tab) { goTo(it) }
             }
         }
         if (!splashDone) SplashOverlay { splashDone = true }
@@ -224,13 +308,13 @@ fun LuminaApp(resumeTick: Int = 0) {
 @Composable
 fun LivePreview(settings: LuminaSettings, modifier: Modifier = Modifier, replayKey: Any? = null) {
     val context = LocalContext.current
-    val wallpaper = remember(settings.wallpaperId) { WallpaperStore.bitmap(context, settings) }
-    val blurred = remember(settings.wallpaperId, settings.blur) { WallpaperStore.blurred(context, settings) }
+    val wallpaper = remember(settings.wallpaperId, settings.mediaRev) { WallpaperStore.bitmap(context, settings) }
+    val blurred = remember(settings.wallpaperId, settings.mediaRev, settings.blur) { WallpaperStore.blurred(context, settings) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
         while (true) { now = LocalDateTime.now(); delay(ClockFormat.msToNextMinute(now)) }
     }
-    val mask = remember(settings.wallpaperId, settings.effectArea, settings.depthEnabled) {
+    val mask = remember(settings.wallpaperId, settings.mediaRev, settings.effectArea, settings.depthEnabled) {
         if (settings.effectArea == 1 || settings.depthEnabled)
             WallpaperStore.loadMask(context, settings.wallpaperId) else null
     }
@@ -248,7 +332,7 @@ fun LivePreview(settings: LuminaSettings, modifier: Modifier = Modifier, replayK
     Box(modifier) {
         if (videoMode) {
             VideoWallpaper(Modifier.fillMaxSize(),
-                parallaxX = if (settings.tiltEnabled) -tilt.tiltX * 18f else 0f)
+                parallaxX = if (settings.tiltEnabled) -tilt.tiltX * 18f else 0f, rev = settings.mediaRev)
         }
         GlassClock(
             settings = settings.copy(clockY = 0.045f),
@@ -277,10 +361,8 @@ fun LivePreview(settings: LuminaSettings, modifier: Modifier = Modifier, replayK
 
 @Composable
 internal fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(LuminaDesign.RadiusInner))
-        .background(Brush.linearGradient(listOf(Panel2, Panel)))
-        .border(1.dp, LuminaDesign.Hairline, RoundedCornerShape(LuminaDesign.RadiusInner))
-        .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth()
+        .padding(horizontal = 2.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
             Text(subtitle, fontSize = 12.sp, color = Muted, lineHeight = 16.sp)
@@ -295,12 +377,10 @@ internal fun SettingSwitch(title: String, subtitle: String, checked: Boolean, on
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingSlider(title: String, valueLabel: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(LuminaDesign.RadiusInner))
-        .background(Brush.linearGradient(listOf(Panel2, Panel)))
-        .border(1.dp, LuminaDesign.Hairline, RoundedCornerShape(LuminaDesign.RadiusInner))
-        .padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -315,7 +395,21 @@ internal fun SettingSlider(title: String, valueLabel: String, value: Float, rang
             colors = SliderDefaults.colors(thumbColor = Color.White,
                 activeTrackColor = LuminaDesign.VioletDeep,
                 inactiveTrackColor = Color.White.copy(alpha = 0.16f)),
-            modifier = Modifier.semantics { contentDescription = title })
+            thumb = {
+                Box(Modifier.size(26.dp).clip(CircleShape).background(Color.White)
+                    .border(3.dp, LuminaDesign.VioletDeep, CircleShape))
+            },
+            track = { state ->
+                val frac = ((state.value - range.start) /
+                    (range.endInclusive - range.start)).coerceIn(0f, 1f)
+                Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f))) {
+                    Box(Modifier.fillMaxWidth(frac).height(8.dp).clip(CircleShape)
+                        .background(LuminaDesign.AccentGradient))
+                }
+            },
+            modifier = Modifier.height(40.dp)
+                .semantics { contentDescription = title })
     }
 }
 
@@ -387,28 +481,8 @@ internal fun HomeTab(
         context.startActivity(Intent(context, LockActivity::class.java)
             .putExtra(if (simulation) LockActivity.EXTRA_SIMULATION else LockActivity.EXTRA_PREVIEW, true))
     }
-    Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(bottom = 24.dp)) {
-        TabHeader("Lumina", "Liquid-glass lock clock for any phone")
-        Entrance(0) {
-        Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().aspectRatio(0.82f)
-            .clip(RoundedCornerShape(38.dp))
-            .border(1.5.dp, Brush.linearGradient(listOf(
-                Color.White.copy(alpha = 0.55f), Accent.copy(alpha = 0.35f),
-                Accent2.copy(alpha = 0.45f))), RoundedCornerShape(38.dp))
-            .pressScale { preview(false) }
-            .semantics { contentDescription = "Live preview. Tap for full-screen preview" }) {
-            LivePreview(settings, Modifier.fillMaxSize())
-            AddPhotoButton(settings, update,
-                Modifier.align(Alignment.TopStart).padding(14.dp))
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)
-                .clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                .padding(horizontal = 14.dp, vertical = 7.dp)) {
-                Text("Tap to preview full screen", fontSize = 12.sp, color = Color.White)
-            }
-        }
-        }
-        Spacer(Modifier.height(16.dp))
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
                 .background(Brush.linearGradient(listOf(Panel2, Panel)))
                 .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(24.dp))
@@ -477,23 +551,25 @@ internal fun WallpaperTab(
     settings: LuminaSettings,
     update: (LuminaSettings) -> Unit,
     scrollState: ScrollState,
+    editor: EditorState = remember { EditorState() },
 ) {
     val context = LocalContext.current
-    var frameGesture by remember { mutableStateOf(PreviewGesture.None) }
     var flipRefresh by remember { mutableIntStateOf(0) }
     val flipPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
         if (uris.isNotEmpty()) {
             val count = WallpaperStore.addFlipPhotos(context, uris)
             flipRefresh++
-            update(settings.copy(wallpaperSource = 1, flipCount = count))
+            update(settings.copy(wallpaperSource = 1, flipCount = count,
+                mediaRev = settings.mediaRev + 1))
             Toast.makeText(context, "Flip Cards: $count photo(s) saved", Toast.LENGTH_SHORT).show()
         }
     }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) {
             if (WallpaperStore.saveVideo(context, uri)) {
-                update(settings.copy(wallpaperSource = 2, wallpaperId = "custom"))
+                update(settings.copy(wallpaperSource = 2, wallpaperId = "custom",
+                    mediaRev = settings.mediaRev + 1))
                 Toast.makeText(context, "Video wallpaper saved", Toast.LENGTH_SHORT).show()
             } else Toast.makeText(context, "Could not read that video — try another", Toast.LENGTH_LONG).show()
         }
@@ -507,20 +583,8 @@ internal fun WallpaperTab(
         else -> 3
     }
 
-    Column(Modifier.fillMaxSize()) {
-        TabHeader("Wallpaper", "The glass digits refract this image")
-        StickyPreview(settings, update, gesture = frameGesture,
-            hint = when (frameGesture) {
-                PreviewGesture.Crop -> "Pinch to crop · drag to reposition photo"
-                else -> null
-            })
-        Spacer(Modifier.height(14.dp))
-        Column(
-            Modifier.weight(1f).verticalScroll(scrollState)
-                .padding(horizontal = 20.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            SectionCard(1, "Source", "Where your wallpaper comes from") {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SectionCard(1, "Source", "Where your wallpaper comes from") {
                 SegmentedRow(listOf("Photo", "Flip Cards", "Video", "Built-in"),
                     sourceIndex, "Wallpaper source") { i ->
                     when (i) {
@@ -533,7 +597,7 @@ internal fun WallpaperTab(
                     }
                 }
             }
-            SectionCard(2, "Choose", when (sourceIndex) {
+        SectionCard(2, "Choose", when (sourceIndex) {
                 0 -> "Your own photo, saved inside Lumina"
                 1 -> "2–4 photos — tilt the phone to flip between them"
                 2 -> "Your own video, muted and looping"
@@ -541,7 +605,7 @@ internal fun WallpaperTab(
             }) {
                 when (sourceIndex) {
                     0 -> {
-                        Text("Use the Add / change photo button on the preview above — " +
+                        Text("Use the Add / change photo button at the top — " +
                             "it is on every tab, and changing the photo never resets " +
                             "your effects or clock settings.",
                             fontSize = 13.sp, color = Muted, lineHeight = 19.sp)
@@ -578,6 +642,8 @@ internal fun WallpaperTab(
                                                     .clickable {
                                                         WallpaperStore.moveFlipPhoto(context, i, -1)
                                                         flipRefresh++
+                                                        update(settings.copy(
+                                                            mediaRev = settings.mediaRev + 1))
                                                     }
                                                     .semantics {
                                                         contentDescription = "Move flip photo ${i + 1} left" }
@@ -587,7 +653,7 @@ internal fun WallpaperTab(
                                                     .clickable {
                                                         val n = WallpaperStore.removeFlipPhoto(context, i)
                                                         flipRefresh++
-                                                        update(settings.copy(flipCount = n))
+                                                        update(settings.copy(flipCount = n, mediaRev = settings.mediaRev + 1))
                                                     }
                                                     .semantics {
                                                         contentDescription = "Remove flip photo ${i + 1}" }
@@ -597,6 +663,8 @@ internal fun WallpaperTab(
                                                     .clickable {
                                                         WallpaperStore.moveFlipPhoto(context, i, 1)
                                                         flipRefresh++
+                                                        update(settings.copy(
+                                                            mediaRev = settings.mediaRev + 1))
                                                     }
                                                     .semantics {
                                                         contentDescription = "Move flip photo ${i + 1} right" }
@@ -679,7 +747,7 @@ internal fun WallpaperTab(
                     }
                 }
             }
-            SectionCard(3, "Frame", "Zoom, dim and crop — the clock stays centred by design") {
+        SectionCard(3, "Frame", "Zoom, dim and crop — the clock stays centred by design") {
                 SettingSlider("Wallpaper zoom", "%.2f×".format(settings.zoom), settings.zoom, 1f..2f) {
                     update(settings.copy(zoom = it))
                 }
@@ -687,13 +755,12 @@ internal fun WallpaperTab(
                     update(settings.copy(dim = it))
                 }
                 GradientButton(
-                    if (frameGesture == PreviewGesture.Crop) "Pinch crop on — tap to stop" else "Pinch crop",
+                    if (editor.cropMode) "Pinch crop on — tap to stop" else "Pinch crop",
                     modifier = Modifier.fillMaxWidth()) {
-                    frameGesture = if (frameGesture == PreviewGesture.Crop)
-                        PreviewGesture.None else PreviewGesture.Crop
+                    editor.cropMode = !editor.cropMode
                 }
-                Text(if (frameGesture == PreviewGesture.Crop)
-                    "Pinch the preview to crop, drag to reposition the photo."
+                Text(if (editor.cropMode)
+                    "Pinch the canvas to crop, drag to reposition the photo."
                     else "The clock sits fixed in its designed position — only the photo moves.",
                     fontSize = 12.sp, color = Muted, lineHeight = 17.sp)
                 OutlinedButton(onClick = {
@@ -702,8 +769,6 @@ internal fun WallpaperTab(
                     Text("Reset crop", color = Color.White)
                 }
             }
-            Spacer(Modifier.height(10.dp))
-        }
     }
 }
 
@@ -737,20 +802,8 @@ internal fun ClockTab(
             },
         )
     }
-    Column(Modifier.fillMaxSize()) {
-        TabHeader("Clock", "Glass, motion and permissions")
-        Column(
-            Modifier.weight(1f).verticalScroll(scrollState)
-                .padding(horizontal = 20.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(30.dp))
-                .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(30.dp))) {
-                LivePreview(settings, Modifier.fillMaxSize(), replayKey = settings.aodIntro)
-                AddPhotoButton(settings, update,
-                    Modifier.align(Alignment.TopStart).padding(14.dp))
-            }
-            SectionCard(1, "Clock", "Size, format and date") {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SectionCard(1, "Clock", "Size, format and date") {
                 SettingSlider("Clock size", "${(settings.clockSize * 100).toInt()}%",
                     settings.clockSize, 0.7f..1.12f) { update(settings.copy(clockSize = it)) }
                 Text("Time format", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -764,7 +817,7 @@ internal fun ClockTab(
                 Text("The clock sits fixed and centred in its designed position.",
                     fontSize = 12.sp, color = Muted)
             }
-            SectionCard(2, "Glass", "How the liquid-glass digits look") {
+        SectionCard(2, "Glass", "How the liquid-glass digits look") {
                 SettingSlider("Glass opacity", "${(settings.glassOpacity * 100).toInt()}%",
                     settings.glassOpacity, 0.1f..0.9f) { update(settings.copy(glassOpacity = it)) }
                 SettingSlider("Glass brightness", "${(settings.glassBrightness * 100).toInt()}%",
@@ -795,7 +848,7 @@ internal fun ClockTab(
                     }
                 }
             }
-            SectionCard(3, "Animation", "Motion, AOD intro and tilt") {
+        SectionCard(3, "Animation", "Motion, AOD intro and tilt") {
                 SettingSlider("Animation speed", "%.1f×".format(settings.animSpeed),
                     settings.animSpeed, 0.6f..1.6f) { update(settings.copy(animSpeed = it)) }
                 SettingSwitch("AOD intro",
@@ -816,15 +869,13 @@ internal fun ClockTab(
                 SettingSlider("Tilt sensitivity", "%.1f×".format(settings.tiltSensitivity),
                     settings.tiltSensitivity, 0.3f..2f) { update(settings.copy(tiltSensitivity = it)) }
             }
-            SectionCard(4, "Permissions & how it works", "Real status, real buttons — nothing hidden") {
+        SectionCard(4, "Permissions & how it works", "Real status, real buttons — nothing hidden") {
                 PermissionsContent(resumeTick)
             }
             OutlinedButton(onClick = { confirmReset = true },
                 modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
                 Text("Reset all settings", color = Color(0xFFFDA4AF), fontSize = 15.sp)
             }
-            Spacer(Modifier.height(10.dp))
-        }
     }
 }
 

@@ -1,6 +1,10 @@
 package com.shahriar.lumina
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,17 +38,24 @@ class UiTest {
     private val shotDir = File("../screenshots").apply { mkdirs() }
     private val fixed = LocalDateTime.of(2026, 12, 30, 2, 16)
 
+    /** Sheet content scrolls in the real shell; mirror that in tab tests. */
+    @androidx.compose.runtime.Composable
+    private fun SheetScroll(content: @androidx.compose.runtime.Composable () -> Unit) {
+        androidx.compose.foundation.layout.Column(
+            Modifier.fillMaxSize()
+                .verticalScroll(rememberScrollState()).padding(18.dp)) { content() }
+    }
+
     @Test fun homeTabScreenshotChipsAndAddPhoto() {
         var goTo: Tab? = null
         composeRule.setContent { LuminaTheme {
-            HomeTab(LuminaSettings(dynamicEffect = 4, tiltEnabled = false),
+            SheetScroll { HomeTab(LuminaSettings(dynamicEffect = 4, tiltEnabled = false),
                 update = {}, onGoTo = { goTo = it },
-                scrollState = androidx.compose.foundation.ScrollState(0))
+                scrollState = androidx.compose.foundation.ScrollState(0)) }
         } }
         composeRule.mainClock.advanceTimeBy(3000)
         composeRule.onRoot().captureRoboImage(File(shotDir, "tab-home.png"))
-        composeRule.onNodeWithText("Lumina").assertExists()
-        composeRule.onNodeWithContentDescription("Add or change photo").assertIsDisplayed()
+        composeRule.onNodeWithText("Effect is OFF").assertExists()
         composeRule.onNodeWithText("Effect is OFF").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Preview — shake your device").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Setup Effect Wiggle").performScrollTo().performClick()
@@ -59,9 +70,9 @@ class UiTest {
             androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
                 androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
                     SwipeBackContainer(enabled = true, onBack = {}, testOffsetPx = 260f) {
-                        HomeTab(LuminaSettings(dynamicEffect = 0, tiltEnabled = false),
+                        SheetScroll { HomeTab(LuminaSettings(dynamicEffect = 0, tiltEnabled = false),
                             update = {}, onGoTo = {},
-                            scrollState = androidx.compose.foundation.ScrollState(0))
+                            scrollState = androidx.compose.foundation.ScrollState(0)) }
                     }
                 }
                 BottomNav(Tab.Effects) { selected = it }
@@ -79,10 +90,9 @@ class UiTest {
     @Test fun wallpaperTabTapThrough() {
         composeRule.setContent { LuminaTheme {
             var s by remember { mutableStateOf(LuminaSettings(dynamicEffect = 0, tiltEnabled = false)) }
-            WallpaperTab(s, update = { s = it },
-                scrollState = androidx.compose.foundation.ScrollState(0))
+            SheetScroll { WallpaperTab(s, update = { s = it },
+                scrollState = androidx.compose.foundation.ScrollState(0)) }
         } }
-        composeRule.onNodeWithContentDescription("Add or change photo").assertIsDisplayed()
         composeRule.onNodeWithText("Source").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Wallpaper source Built-in")
             .performScrollTo().performClick()
@@ -98,10 +108,9 @@ class UiTest {
     @Test fun clockTabTapThrough() {
         composeRule.setContent { LuminaTheme {
             var s by remember { mutableStateOf(LuminaSettings(dynamicEffect = 0, tiltEnabled = false)) }
-            ClockTab(s, update = { s = it }, resumeTick = 0,
-                scrollState = androidx.compose.foundation.ScrollState(0), onResetAll = {})
+            SheetScroll { ClockTab(s, update = { s = it }, resumeTick = 0,
+                scrollState = androidx.compose.foundation.ScrollState(0), onResetAll = {}) }
         } }
-        composeRule.onNodeWithContentDescription("Add or change photo").assertIsDisplayed()
         composeRule.onNodeWithText("Clock size").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Time format 12-hour · 0216 AM")
             .performScrollTo().performClick()
@@ -205,10 +214,9 @@ class UiTest {
         var saved: LuminaSettings? = null
         composeRule.setContent { LuminaTheme {
             var s by remember { mutableStateOf(LuminaSettings(dynamicEffect = 0, tiltEnabled = false)) }
-            EffectsTab(s, update = { s = it; saved = it },
-                scrollState = androidx.compose.foundation.ScrollState(0))
+            SheetScroll { EffectsTab(s, update = { s = it; saved = it },
+                scrollState = androidx.compose.foundation.ScrollState(0)) }
         } }
-        composeRule.onNodeWithContentDescription("Add or change photo").assertIsDisplayed()
         composeRule.onNodeWithText("Combinations").assertExists()
         composeRule.onNodeWithContentDescription("Effect Waves").assertExists()
         composeRule.onNodeWithContentDescription("Effect Water Drop").assertExists()
@@ -227,8 +235,8 @@ class UiTest {
     @Test fun effectsWiggleScreenshot() {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent { LuminaTheme {
-            EffectsTab(LuminaSettings(dynamicEffect = 2, tiltEnabled = false),
-                update = {}, scrollState = androidx.compose.foundation.ScrollState(0))
+            SheetScroll { EffectsTab(LuminaSettings(dynamicEffect = 2, tiltEnabled = false),
+                update = {}, scrollState = androidx.compose.foundation.ScrollState(0)) }
         } }
         composeRule.mainClock.advanceTimeBy(300)
         composeRule.onRoot().captureRoboImage(File(shotDir, "editor-waves.png"))
@@ -341,11 +349,11 @@ class UiTest {
         composeRule.setContent { LuminaTheme {
             var s by remember { mutableStateOf(LuminaSettings(dynamicEffect = 0, tiltEnabled = false)) }
             if (!decorate) {
-                EffectsTab(s, update = { s = it; saved = it },
-                    scrollState = androidx.compose.foundation.ScrollState(0))
+                SheetScroll { EffectsTab(s, update = { s = it; saved = it },
+                    scrollState = androidx.compose.foundation.ScrollState(0)) }
             } else {
-                DecorateTab(s, update = { s = it; saved = it },
-                    scrollState = androidx.compose.foundation.ScrollState(0))
+                SheetScroll { DecorateTab(s, update = { s = it; saved = it },
+                    scrollState = androidx.compose.foundation.ScrollState(0)) }
             }
         } }
         composeRule.onNodeWithContentDescription("Combination Wiggle Pop")
@@ -357,7 +365,6 @@ class UiTest {
         composeRule.onNodeWithText("Test wiggle — shake the jelly").performScrollTo().performClick()
         composeRule.onRoot().captureRoboImage(File(shotDir, "editor-wiggle.png"))
         decorate = true
-        composeRule.onNodeWithContentDescription("Add or change photo").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Filter Film").performScrollTo().performClick()
         assertEquals(1, saved?.filterIndex)
         composeRule.onNodeWithText("Show pet companion").performScrollTo().assertIsDisplayed()
@@ -372,8 +379,8 @@ class UiTest {
     @Test fun wallpaperSourceTapThrough() {
         composeRule.setContent { LuminaTheme {
             var s by remember { mutableStateOf(LuminaSettings(dynamicEffect = 0, tiltEnabled = false)) }
-            WallpaperTab(s, update = { s = it },
-                scrollState = androidx.compose.foundation.ScrollState(0))
+            SheetScroll { WallpaperTab(s, update = { s = it },
+                scrollState = androidx.compose.foundation.ScrollState(0)) }
         } }
         composeRule.onNodeWithContentDescription("Wallpaper source Flip Cards")
             .performScrollTo().performClick()
@@ -423,4 +430,25 @@ class UiTest {
         assertTrue(perms.contains("android.permission.RECEIVE_BOOT_COMPLETED"))
         assertFalse("Lumina must have no internet permission", perms.contains("android.permission.INTERNET"))
     }
+
+    // v1.4: full-screen canvas + bottom sheet + toolbar, per area.
+    private fun canvasShot(tab: Tab, file: String, sheetText: String) {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { LuminaTheme { LuminaApp(initialTab = tab) } }
+        composeRule.mainClock.advanceTimeBy(4000)
+        composeRule.onNodeWithContentDescription("Live preview").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Add or change photo").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Expand controls").assertIsDisplayed()
+        listOf("Home", "Wallpaper", "Effects", "Decorate", "Clock").forEach { label ->
+            composeRule.onNodeWithContentDescription("Tab $label").assertIsDisplayed()
+        }
+        composeRule.onNodeWithText(sheetText).assertExists()
+        composeRule.onRoot().captureRoboImage(File(shotDir, file))
+    }
+
+    @Test fun canvasHomeScreenshot() = canvasShot(Tab.Home, "canvas-home.png", "Effect is OFF")
+    @Test fun canvasWallpaperScreenshot() = canvasShot(Tab.Wallpaper, "canvas-wallpaper.png", "Source")
+    @Test fun canvasEffectsScreenshot() = canvasShot(Tab.Effects, "canvas-effects.png", "Combinations")
+    @Test fun canvasDecorateScreenshot() = canvasShot(Tab.Decorate, "canvas-decorate.png", "Wallpaper filter")
+    @Test fun canvasClockScreenshot() = canvasShot(Tab.Clock, "canvas-clock.png", "Clock size")
 }

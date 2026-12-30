@@ -4,29 +4,30 @@ Original Android app (package `com.shahriar.lumina`) that brings the
 OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects to
 any phone. All effects are original code; no copied assets or branding.
 
-## Layout (v1.3.0) — the diagram
+## Layout (v1.4.0) — full-screen canvas editor
 
-Bottom navigation, five tabs in serial order, everything auto-saves
-instantly (no Cancel/Apply). Swipe in from **either** screen edge — or use
-the system back gesture — to go back through the tabs you visited.
-"Add / change photo" sits on the preview of **every** tab; changing the
-photo never resets effects, stickers, pet, text or clock settings, and
-cancelling the picker changes nothing.
+Like a lock-screen editor: the photo fills the **whole screen** as the
+canvas with the glass clock/date overlaid. A slim top bar carries the logo,
+area name and "Add / change photo" (reachable from every area; changing the
+photo refreshes the canvas **immediately** and never resets other settings).
+Controls live in a **bottom sheet** (tap the handle or the active toolbar
+icon to expand/collapse) above a slim **bottom toolbar** of five areas in
+serial order. Everything auto-saves instantly; swipe in from **either**
+screen edge — or system back — to go back. Tap the canvas for full-screen
+preview; brush / pinch-crop / sticker-drag gestures work directly on it.
 
-1. **Home** — live hero preview (tap = full screen), Effect ON/OFF,
-   "Preview — shake your device", setup summary chips that jump to tabs.
-2. **Wallpaper** — sticky preview; ① Source (Photo / Flip Cards / Video /
-   Built-in) ② Choose ③ Frame (zoom, dim, pinch crop, drag clock).
-3. **Effects** — sticky preview; ① Combinations ② Effect picker
-   (Wiggle, Glint, Glowing, Water Drop, Waves, Liquid Glass, None)
-   ③ Selected effect's controls ④ Effect area (Full / Custom brush)
-   ⑤ Depth.
-4. **Decorate** — sticky preview; ① Filters ② Stickers ③ Pet companion
-   ④ Your text.
+1. **Home** — Effect ON/OFF, "Preview — shake your device", setup chips.
+2. **Wallpaper** — ① Source (Photo / Flip Cards / Video / Built-in)
+   ② Choose ③ Frame (zoom, dim, pinch crop on canvas).
+3. **Effects** — ① Combinations ② Effect picker (Wiggle, Glint, Glowing,
+   Water Drop, Waves, Liquid Glass, None) ③ Selected controls
+   ④ Effect area (Full / Custom brush on canvas) ⑤ Depth.
+4. **Decorate** — ① Filters ② Stickers ③ Pet companion ④ Your text
+   (drag on canvas).
 5. **Clock** — ① Clock ② Glass ③ Animation ④ Permissions & how it works,
-   plus Reset all.
+   plus Reset all. Clock position is fixed/centred by design.
 
-## Design (v1.3.0)
+## Design (v1.4.0)
 
 - **Logo** — glass bird/wave spiral clock (violet to cyan liquid-glass
   ring, bird head, wave curl, glowing hands), chosen by Shahriar.

@@ -44,14 +44,14 @@ class FlipState {
 fun rememberFlip(settings: LuminaSettings, tilt: TiltSnapshot): FlipState {
     val context = LocalContext.current
     val state = remember { FlipState() }
-    LaunchedEffect(settings.wallpaperSource, settings.flipCount) {
+    LaunchedEffect(settings.wallpaperSource, settings.flipCount, settings.mediaRev) {
         state.bitmaps = if (settings.wallpaperSource == 1) {
             (0 until WallpaperStore.flipCount(context))
                 .mapNotNull { WallpaperStore.flipBitmap(context, it) }
         } else emptyList()
         if (state.index >= state.bitmaps.size) state.index = 0
     }
-    LaunchedEffect(settings.wallpaperSource, settings.flipCount, settings.tiltEnabled) {
+    LaunchedEffect(settings.wallpaperSource, settings.flipCount, settings.mediaRev, settings.tiltEnabled) {
         if (settings.wallpaperSource != 1 || !settings.tiltEnabled) return@LaunchedEffect
         val logic = FlipLogic(WallpaperStore.flipCount(context))
         logic.setIndex(state.index)
@@ -86,7 +86,7 @@ fun rememberFlip(settings: LuminaSettings, tilt: TiltSnapshot): FlipState {
  * Battery note is shown in the UI where the user picks a video.
  */
 @Composable
-fun VideoWallpaper(modifier: Modifier = Modifier, visible: Boolean = true, parallaxX: Float = 0f) {
+fun VideoWallpaper(modifier: Modifier = Modifier, visible: Boolean = true, parallaxX: Float = 0f, rev: Long = 0) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
@@ -101,6 +101,8 @@ fun VideoWallpaper(modifier: Modifier = Modifier, visible: Boolean = true, paral
         view.setTransform(matrix)
     }
 
+    // key(rev): replacing the video rebuilds the player in place.
+    androidx.compose.runtime.key(rev) {
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -146,6 +148,7 @@ fun VideoWallpaper(modifier: Modifier = Modifier, visible: Boolean = true, paral
             }
         },
     )
+    }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {

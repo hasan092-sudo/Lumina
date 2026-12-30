@@ -97,8 +97,19 @@ class NavTest {
         assertEquals("custom", after.wallpaperId)
         assertEquals(0, after.wallpaperSource)
         // Everything else untouched.
-        assertEquals(before.copy(wallpaperId = "custom", wallpaperSource = 0), after)
+        assertEquals(before.copy(wallpaperId = "custom", wallpaperSource = 0,
+            mediaRev = after.mediaRev), after)
         assertEquals(3, after.flipCount) // flip photos stay saved
+        assertTrue(after.mediaRev > before.mediaRev)
+    }
+
+    @Test fun replacingPhotoAgainStillChangesState() {
+        // v1.3 bug: wallpaperId stayed "custom", so remember(wallpaperId)
+        // never reloaded and the new photo only showed after re-entering.
+        val first = PhotoApply.applied(LuminaSettings(wallpaperId = "custom"))
+        val second = PhotoApply.applied(first)
+        assertTrue(second.mediaRev > first.mediaRev)
+        assertTrue(second != first)
     }
 
     @Test fun cancelPickerChangesNothing() {

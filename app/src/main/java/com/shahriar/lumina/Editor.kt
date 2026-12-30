@@ -27,6 +27,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -81,7 +82,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 
-/** What a finger drag on the sticky preview does right now. */
+/** What a finger drag on the full-screen canvas does right now. */
 enum class PreviewGesture { None, Crop, Brush, DecorateDrag }
 
 /** Brush mask holder: paints, erases, auto-saves on stroke end (no Apply). */
@@ -116,12 +117,24 @@ fun rememberMaskHolder(wallpaperId: String): MaskHolder {
     return remember(wallpaperId) { MaskHolder(WallpaperStore.loadMask(context, wallpaperId)) }
 }
 
+/** Editor gesture state, hoisted to the shell so the full-screen canvas
+ * and the bottom-sheet controls share one source of truth. */
+class EditorState {
+    var brushing by mutableStateOf(false)
+    var brushSize by mutableFloatStateOf(0.45f)
+    var eraser by mutableStateOf(false)
+    var testTrigger by mutableIntStateOf(0)
+    var selectedSticker by mutableIntStateOf(-1)
+    var cropMode by mutableStateOf(false)
+}
+
 /**
- * Compact sticky live preview shared by Wallpaper / Effects / Decorate.
- * Auto-save model: every gesture writes through [update] immediately.
+ * Full-screen live canvas (v1.4, like Shahriar's reference video): the
+ * photo fills the whole screen, glass clock/date overlaid, controls live
+ * in the bottom toolbar + sheet. Gestures write through [update] at once.
  */
 @Composable
-fun StickyPreview(
+fun CanvasPreview(
     settings: LuminaSettings,
     update: (LuminaSettings) -> Unit,
     gesture: PreviewGesture = PreviewGesture.None,
@@ -131,36 +144,30 @@ fun StickyPreview(
     eraser: Boolean = false,
     selectedSticker: Int = -1,
     testWiggleTrigger: Int = 0,
+    onTapCanvas: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    var expanded by remember { mutableStateOf(true) }
     val holder = maskHolder ?: rememberMaskHolder(settings.wallpaperId)
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
         while (true) { now = LocalDateTime.now(); delay(ClockFormat.msToNextMinute(now)) }
     }
-    val wallpaper = remember(settings.wallpaperId) { WallpaperStore.bitmap(context, settings) }
-    val blurred = remember(settings.wallpaperId, settings.blur) { WallpaperStore.blurred(context, settings) }
+    val wallpaper = remember(settings.wallpaperId, settings.mediaRev) { WallpaperStore.bitmap(context, settings) }
+    val blurred = remember(settings.wallpaperId, settings.mediaRev, settings.blur) { WallpaperStore.blurred(context, settings) }
     val tilt = rememberTilt(settings.tiltEnabled,
         settings.dynamicEffect in intArrayOf(1, 2, 3, 5, 6) || settings.petEnabled,
         settings.wiggleBounciness, settings.tiltSensitivity)
     val flip = rememberFlip(settings, tilt)
     LaunchedEffect(testWiggleTrigger) { if (testWiggleTrigger > 0) tilt.testWiggle() }
 
-    Column(Modifier.padding(horizontal = 20.dp)) {
-        Box(
-            Modifier.fillMaxWidth()
-                .animateContentSize(spring(dampingRatio = 0.8f, stiffness = 300f))
-                .height(if (expanded) 318.dp else 168.dp)
-                .clip(RoundedCornerShape(32.dp))
-                .border(1.5.dp, Brush.linearGradient(listOf(
-                    Color.White.copy(alpha = 0.5f), Accent.copy(alpha = 0.3f),
-                    Accent2.copy(alpha = 0.4f))), RoundedCornerShape(32.dp))
+    Box(
+            Modifier.fillMaxSize()
                 .onSizeChanged { previewSize = it }
-                .pointerInput(gesture, selectedSticker) {
+                .pointerInput(gesture, selectedSticker, onTapCanvas != null) {
                     when (gesture) {
-                        PreviewGesture.None -> Unit
+                        PreviewGesture.None -> if (onTapCanvas != null)
+                            detectTapGestures { onTapCanvas() }
                         PreviewGesture.Crop -> detectTransformGestures { _, pan, zoomChange, _ ->
                             if (previewSize.width > 0) update(settings.copy(
                                 zoom = (settings.zoom * zoomChange).coerceIn(1f, 2f),
@@ -216,10 +223,10 @@ fun StickyPreview(
             val videoMode = settings.wallpaperSource == 2 && WallpaperStore.hasVideo(context)
             if (videoMode) {
                 VideoWallpaper(Modifier.fillMaxSize(),
-                    parallaxX = if (settings.tiltEnabled) -tilt.tiltX * 14f else 0f)
+                    parallaxX = if (settings.tiltEnabled) -tilt.tiltX * 14f else 0f, rev = settings.mediaRev)
             }
             GlassClock(
-                settings = settings.copy(clockY = 0.10f, clockSize = settings.clockSize * 0.92f),
+                settings = settings.copy(clockY = 0.13f, clockSize = settings.clockSize * 0.94f),
                 wallpaper = if (settings.wallpaperSource == 1) flip.current ?: wallpaper else wallpaper,
                 blurred = blurred,
                 timeText = ClockFormat.time(now, settings.hour24),
@@ -250,23 +257,13 @@ fun StickyPreview(
                     modifier = Modifier.fillMaxSize().alpha(0.38f))
             }
             if (hint != null) {
-                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
+                Box(Modifier.align(Alignment.TopCenter).padding(top = 152.dp)
                     .clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
                     .padding(horizontal = 14.dp, vertical = 7.dp)) {
                     Text(hint, fontSize = 12.sp, color = Color.White)
                 }
             }
-            AddPhotoButton(settings, update,
-                Modifier.align(Alignment.TopStart).padding(10.dp))
-            Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(48.dp).clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.45f))
-                .clickable { expanded = !expanded }
-                .semantics { contentDescription = if (expanded) "Shrink preview" else "Expand preview" },
-                contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_expand), null, tint = Color.White,
-                    modifier = Modifier.size(20.dp))
-            }
-        }
+
     }
 }
 
@@ -388,36 +385,19 @@ fun EffectsTab(
     update: (LuminaSettings) -> Unit,
     scrollState: androidx.compose.foundation.ScrollState,
     focusBrushSignal: Int = 0,
+    editor: EditorState = remember { EditorState() },
 ) {
     val context = LocalContext.current
     val holder = rememberMaskHolder(settings.wallpaperId)
-    var brushSize by remember { mutableFloatStateOf(0.45f) }
-    var eraser by remember { mutableStateOf(false) }
-    var brushing by remember { mutableStateOf(false) }
-    var testTrigger by remember { mutableIntStateOf(0) }
     LaunchedEffect(focusBrushSignal) {
         if (focusBrushSignal > 0) {
-            brushing = true
+            editor.brushing = true
             if (settings.effectArea != 1) update(settings.copy(effectArea = 1))
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        TabHeader("Effects", "Saved instantly — shake the phone to feel it")
-        StickyPreview(
-            settings, update,
-            gesture = if (brushing) PreviewGesture.Brush else PreviewGesture.None,
-            hint = if (brushing) "Brush over the area for the effect" else null,
-            maskHolder = holder, brushSize = brushSize, eraser = eraser,
-            testWiggleTrigger = testTrigger,
-        )
-        Spacer(Modifier.height(14.dp))
-        Column(
-            Modifier.weight(1f).verticalScroll(scrollState)
-                .padding(horizontal = 20.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            SectionCard(1, "Combinations", "One tap sets effect, filter and tint together") {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SectionCard(1, "Combinations", "One tap sets effect, filter and tint together") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Presets.ALL.forEach { preset ->
@@ -428,7 +408,7 @@ fun EffectsTab(
                             .pressScale {
                                 val next = preset.apply(settings)
                                 update(next)
-                                if (next.effectArea == 1) brushing = true
+                                if (next.effectArea == 1) editor.brushing = true
                                 Toast.makeText(context, "${preset.name} on — tweak anything below",
                                     Toast.LENGTH_SHORT).show()
                             }
@@ -441,7 +421,7 @@ fun EffectsTab(
                     }
                 }
             }
-            SectionCard(2, "Dynamic effect", "What the wallpaper does when the phone moves") {
+        SectionCard(2, "Dynamic effect", "What the wallpaper does when the phone moves") {
                 if (settings.wallpaperSource == 2) {
                     Text("Video mode: Wiggle jelly cannot deform a video surface, so it pauses here. " +
                         "Glint, Glowing, filters, stickers and the pet still work over your video.",
@@ -471,7 +451,7 @@ fun EffectsTab(
                                         RoundedCornerShape(16.dp))
                                     .pressScale {
                                         update(settings.copy(dynamicEffect = index))
-                                        if (index == LuminaSettings.EFFECT_WIGGLE) testTrigger++
+                                        if (index == LuminaSettings.EFFECT_WIGGLE) editor.testTrigger++
                                     }
                                     .semantics { contentDescription = "Effect $name" },
                                     contentAlignment = Alignment.Center) {
@@ -487,7 +467,7 @@ fun EffectsTab(
                 Text("Flip Cards lives in the Wallpaper tab (it switches your photos on tilt).",
                     fontSize = 12.sp, color = Muted)
             }
-            SectionCard(3, "${LuminaSettings.EFFECT_NAMES[settings.dynamicEffect]} controls",
+        SectionCard(3, "${LuminaSettings.EFFECT_NAMES[settings.dynamicEffect]} controls",
                 "Only the selected effect's controls, live in the preview") {
                 when (settings.dynamicEffect) {
                     LuminaSettings.EFFECT_WIGGLE -> {
@@ -495,7 +475,7 @@ fun EffectsTab(
                             settings.wiggleStrength, 0f..1f) { update(settings.copy(wiggleStrength = it)) }
                         SettingSlider("Bounciness", "${(settings.wiggleBounciness * 100).toInt()}%",
                             settings.wiggleBounciness, 0f..1f) { update(settings.copy(wiggleBounciness = it)) }
-                        Button(onClick = { testTrigger++ },
+                        Button(onClick = { editor.testTrigger++ },
                             modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
                             Text("Test wiggle — shake the jelly", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -522,29 +502,29 @@ fun EffectsTab(
                         fontSize = 13.sp, color = Muted, lineHeight = 19.sp)
                 }
             }
-            SectionCard(4, "Effect area", "Full screen, or only where you brush") {
+        SectionCard(4, "Effect area", "Full screen, or only where you brush") {
                 SegmentedRow(listOf("Full screen", "Custom brush"), settings.effectArea,
                     "Effect area") { area ->
                     update(settings.copy(effectArea = area))
-                    brushing = area == 1
+                    editor.brushing = area == 1
                 }
                 if (settings.effectArea == 1) {
                     Text("Paint on the preview above — the effect renders only where you brush. " +
                         "Strokes save automatically.", fontSize = 12.sp, color = Muted, lineHeight = 17.sp)
-                    SettingSlider("Brush size", "${(brushSize * 100).toInt()}%", brushSize, 0f..1f) {
-                        brushSize = it
+                    SettingSlider("Brush size", "${(editor.brushSize * 100).toInt()}%", editor.brushSize, 0f..1f) {
+                        editor.brushSize = it
                     }
-                    SettingSwitch("Eraser", "Erase painted effect area instead of painting", eraser) {
-                        eraser = it
+                    SettingSwitch("Eraser", "Erase painted effect area instead of painting", editor.eraser) {
+                        editor.eraser = it
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = { brushing = !brushing },
+                        Button(onClick = { editor.brushing = !editor.brushing },
                             modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (brushing) Accent2 else Accent)) {
-                            Text(if (brushing) "Brushing… stop" else "Start brushing",
+                                containerColor = if (editor.brushing) Accent2 else Accent)) {
+                            Text(if (editor.brushing) "Brushing… stop" else "Start brushing",
                                 fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                                color = if (brushing) Color.Black else Color.White)
+                                color = if (editor.brushing) Color.Black else Color.White)
                         }
                         OutlinedButton(onClick = {
                             holder.clear(); holder.save(context, settings.wallpaperId)
@@ -554,12 +534,12 @@ fun EffectsTab(
                     }
                 }
             }
-            SectionCard(5, "Depth", "The clock sits behind your brushed subject") {
+        SectionCard(5, "Depth", "The clock sits behind your brushed subject") {
                 SettingSwitch("Depth — clock behind subject",
                     "Brush your subject, and it stands in front of the glass clock",
                     settings.depthEnabled) { on ->
                     update(settings.copy(depthEnabled = on, effectArea = if (on) 1 else settings.effectArea))
-                    if (on) brushing = true
+                    if (on) editor.brushing = true
                 }
                 if (settings.depthEnabled) {
                     val coverage = remember(holder.version) { holder.coverage() }
@@ -567,7 +547,7 @@ fun EffectsTab(
                         Text("Nothing brushed yet: paint over your subject (person, pet, flower) " +
                             "on the preview. That painted part will cover the clock.",
                             fontSize = 12.sp, color = Accent2, lineHeight = 17.sp)
-                        Button(onClick = { brushing = true },
+                        Button(onClick = { editor.brushing = true },
                             modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
                             Text("Brush my subject now", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -579,8 +559,6 @@ fun EffectsTab(
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
-        }
     }
 }
 
@@ -592,23 +570,10 @@ fun DecorateTab(
     settings: LuminaSettings,
     update: (LuminaSettings) -> Unit,
     scrollState: androidx.compose.foundation.ScrollState,
+    editor: EditorState = remember { EditorState() },
 ) {
-    var selectedSticker by remember { mutableIntStateOf(-1) }
-    Column(Modifier.fillMaxSize()) {
-        TabHeader("Decorate", "Filters, stickers, pet and your words")
-        StickyPreview(
-            settings, update,
-            gesture = PreviewGesture.DecorateDrag,
-            hint = "Drag stickers, pet or text to move them",
-            selectedSticker = selectedSticker,
-        )
-        Spacer(Modifier.height(14.dp))
-        Column(
-            Modifier.weight(1f).verticalScroll(scrollState)
-                .padding(horizontal = 20.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            SectionCard(1, "Wallpaper filter", "Film and colour looks for your photo") {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SectionCard(1, "Wallpaper filter", "Film and colour looks for your photo") {
                 LuminaSettings.FILTER_NAMES.chunked(4).forEach { rowNames ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         rowNames.forEach { name ->
@@ -633,7 +598,7 @@ fun DecorateTab(
                         settings.filterIntensity, 0f..1f) { update(settings.copy(filterIntensity = it)) }
                 }
             }
-            SectionCard(2, "Stickers", "Tap to add, then drag on the preview") {
+        SectionCard(2, "Stickers", "Tap to add, then drag on the canvas") {
                 Text("My photo uses your wallpaper photo as a sticker.",
                     fontSize = 12.sp, color = Muted)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -646,7 +611,7 @@ fun DecorateTab(
                                 .pressScale {
                                     val list = StickerLogic.decode(settings.stickerData).toMutableList()
                                     list.add(Sticker(type, 0.5f, 0.55f, 1f, 0f))
-                                    selectedSticker = list.lastIndex
+                                    editor.selectedSticker = list.lastIndex
                                     update(settings.copy(stickerData = StickerLogic.encode(list)))
                                 }
                                 .semantics { contentDescription = "Add sticker $name" },
@@ -669,10 +634,10 @@ fun DecorateTab(
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         list.forEachIndexed { i, st ->
-                            val selected = selectedSticker == i
+                            val selected = editor.selectedSticker == i
                             Box(Modifier.height(48.dp).clip(RoundedCornerShape(14.dp))
                                 .background(if (selected) Accent else Panel2)
-                                .clickable { selectedSticker = i }
+                                .clickable { editor.selectedSticker = i }
                                 .semantics { contentDescription = "Select sticker ${i + 1}" }
                                 .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center) {
@@ -681,23 +646,23 @@ fun DecorateTab(
                             }
                         }
                     }
-                    val sel = list.getOrNull(selectedSticker)
+                    val sel = list.getOrNull(editor.selectedSticker)
                     if (sel != null) {
                         SettingSlider("Sticker size", "%.1f×".format(sel.scale), sel.scale, 0.4f..2.5f) { v ->
                             val moved = list.toMutableList()
-                            moved[selectedSticker] = sel.copy(scale = v)
+                            moved[editor.selectedSticker] = sel.copy(scale = v)
                             update(settings.copy(stickerData = StickerLogic.encode(moved)))
                         }
                         SettingSlider("Sticker rotation", "${sel.rotation.toInt()}°",
                             sel.rotation, -180f..180f) { v ->
                             val moved = list.toMutableList()
-                            moved[selectedSticker] = sel.copy(rotation = v)
+                            moved[editor.selectedSticker] = sel.copy(rotation = v)
                             update(settings.copy(stickerData = StickerLogic.encode(moved)))
                         }
                         OutlinedButton(onClick = {
                             val moved = list.toMutableList()
-                            moved.removeAt(selectedSticker)
-                            selectedSticker = -1
+                            moved.removeAt(editor.selectedSticker)
+                            editor.selectedSticker = -1
                             update(settings.copy(stickerData = StickerLogic.encode(moved)))
                         }, modifier = Modifier.fillMaxWidth().height(52.dp),
                             shape = RoundedCornerShape(16.dp)) {
@@ -709,7 +674,7 @@ fun DecorateTab(
                     }
                 }
             }
-            SectionCard(3, "Pet companion", "A little pet that lives on your lock screen") {
+        SectionCard(3, "Pet companion", "A little pet that lives on your lock screen") {
                 SettingSwitch("Show pet companion",
                     "Breathes, blinks, leans with tilt, bounces when shaken, " +
                         "sleeps at night and shows a bolt while charging",
@@ -718,11 +683,11 @@ fun DecorateTab(
                     SegmentedRow(listOf("Cat", "Dog", "Bunny"), settings.petType, "Pet") {
                         update(settings.copy(petType = it))
                     }
-                    Text("Drag the pet on the preview (deselect stickers first).",
+                    Text("Drag the pet on the canvas (deselect stickers first).",
                         fontSize = 12.sp, color = Muted)
                 }
             }
-            SectionCard(4, "Your text", "A signature or motto on the lock screen") {
+        SectionCard(4, "Your text", "A signature or motto on the lock screen") {
                 OutlinedTextField(
                     value = settings.customText,
                     onValueChange = { update(settings.copy(customText = it.take(40))) },
@@ -750,11 +715,9 @@ fun DecorateTab(
                                 .semantics { contentDescription = "Text colour ${i + 1}" })
                         }
                     }
-                    Text("Drag the text on the preview to place it.",
+                    Text("Drag the text on the canvas to place it.",
                         fontSize = 12.sp, color = Muted)
                 }
             }
-            Spacer(Modifier.height(10.dp))
-        }
     }
 }

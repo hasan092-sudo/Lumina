@@ -194,8 +194,8 @@ fun LockScreen(
 ) {
     val context = LocalContext.current
     val wallpaper = testWallpaper
-        ?: remember(settings.wallpaperId) { WallpaperStore.bitmap(context, settings) }
-    val mask = remember(settings.wallpaperId, settings.effectArea, settings.depthEnabled) {
+        ?: remember(settings.wallpaperId, settings.mediaRev) { WallpaperStore.bitmap(context, settings) }
+    val mask = remember(settings.wallpaperId, settings.mediaRev, settings.effectArea, settings.depthEnabled) {
         if (settings.effectArea == 1 || settings.depthEnabled)
             WallpaperStore.loadMask(context, settings.wallpaperId) else null
     }
@@ -217,7 +217,7 @@ fun LockScreen(
         sticky?.let { receiver.onReceive(context, it) }
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
-    val blurred = remember(settings.wallpaperId, settings.blur) { WallpaperStore.blurred(context, settings) }
+    val blurred = remember(settings.wallpaperId, settings.mediaRev, settings.blur) { WallpaperStore.blurred(context, settings) }
     var now by remember { mutableStateOf(fixedTime ?: LocalDateTime.now()) }
     LaunchedEffect(fixedTime) {
         if (fixedTime != null) return@LaunchedEffect
