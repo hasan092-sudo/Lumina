@@ -4,14 +4,15 @@ Original Android app (package `com.shahriar.lumina`) that brings the
 OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects to
 any phone. All effects are original code; no copied assets or branding.
 
-## Layout (v1.4.0) — full-screen canvas editor
+## Layout (v1.4.1) — full-screen canvas editor
 
 Like a lock-screen editor: the photo fills the **whole screen** as the
 canvas with the glass clock/date overlaid. A slim top bar carries the logo,
-area name and "Add / change photo" (reachable from every area; changing the
+area name and "Add photo" (reachable from every area; changing the
 photo refreshes the canvas **immediately** and never resets other settings).
-Controls live in a **bottom sheet** (tap the handle or the active toolbar
-icon to expand/collapse) above a slim **bottom toolbar** of five areas in
+Controls live in a **bottom sheet** sized as a fraction of the real screen
+height (peek 25% / expanded 55% — drag or tap the handle, or tap the active
+toolbar icon) above a slim **bottom toolbar** of five areas in
 serial order. Everything auto-saves instantly; swipe in from **either**
 screen edge — or system back — to go back. Tap the canvas for full-screen
 preview; brush / pinch-crop / sticker-drag gestures work directly on it.
@@ -27,7 +28,7 @@ preview; brush / pinch-crop / sticker-drag gestures work directly on it.
 5. **Clock** — ① Clock ② Glass ③ Animation ④ Permissions & how it works,
    plus Reset all. Clock position is fixed/centred by design.
 
-## Design (v1.4.0)
+## Design (v1.4.1)
 
 - **Logo** — glass bird/wave spiral clock (violet to cyan liquid-glass
   ring, bird head, wave curl, glowing hands), chosen by Shahriar.
@@ -44,6 +45,15 @@ preview; brush / pinch-crop / sticker-drag gestures work directly on it.
   on preview, lock screen and AOD. There is no drag-position control;
   legacy saved offsets migrate to the fixed position on upgrade. Clock
   size, tint, 12/24-hour and date remain customisable.
+
+## Changelog
+
+- **v1.4.1** — layout proportions from a real-phone screenshot: bottom sheet
+  is now screen-proportion based (peek 25% / expanded 55%, drag or tap) so
+  the clock is never clipped and the canvas stays dominant; bottom-nav pill
+  geometry fixed (no overflow/overlap); tighter top bar; screenshots/tests
+  at real 1080×2400 tall-phone aspect.
+- **v1.4.0** — full-screen canvas editor, instant photo refresh.
 
 ## Effects
 

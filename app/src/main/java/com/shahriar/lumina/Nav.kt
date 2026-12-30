@@ -178,6 +178,32 @@ object ControlMap {
     )
 }
 
+/**
+ * v1.4.1 sheet proportions (Shahriar's phone: sheet ate half the screen and
+ * clipped the clock). Heights are fractions of the real screen height, never
+ * fixed dp: peek shows handle + first section, canvas/clock stay dominant.
+ */
+object SheetLayout {
+    const val PEEK_FRACTION = 0.25f
+    const val EXPANDED_FRACTION = 0.55f
+    fun height(screenHeight: Dp, expanded: Boolean): Dp =
+        screenHeight * (if (expanded) EXPANDED_FRACTION else PEEK_FRACTION)
+    /** Canvas visible above sheet + bottom nav, as a screen fraction. */
+    fun canvasVisibleFraction(navFraction: Float): Float =
+        1f - PEEK_FRACTION - navFraction
+}
+
+/** Nav/segmented pill geometry: segment width is maxWidth/count exactly
+ *  (container padding is already removed from maxWidth — subtracting it
+ *  again drifted the pill left over the previous label), and the animated
+ *  offset is clamped so spring overshoot can never leave the bar. */
+object PillLayout {
+    fun segmentWidth(containerWidth: Dp, count: Int): Dp =
+        containerWidth / count.coerceAtLeast(1)
+    fun clampedOffsetPx(offsetPx: Float, containerWidthPx: Float, segmentWidthPx: Float): Float =
+        offsetPx.coerceIn(0f, (containerWidthPx - segmentWidthPx).coerceAtLeast(0f))
+}
+
 /* ---------------- shared organised pieces ---------------- */
 
 /** Numbered section card: gradient chip header + glass body + entrance. */
@@ -231,12 +257,15 @@ fun SegmentedRow(
             .border(1.dp, LuminaDesign.Hairline, RoundedCornerShape(17.dp))
             .padding(4.dp),
     ) {
-        val segW = (maxWidth - 8.dp) / options.size.coerceAtLeast(1)
+        val segW = PillLayout.segmentWidth(maxWidth, options.size)
         val density = LocalDensity.current
         val target = with(density) { (segW * selected).toPx() }
         val offsetPx by animateFloatAsState(target,
             spring(dampingRatio = 0.72f, stiffness = 420f), label = "segment")
-        Box(Modifier.offset { IntOffset(offsetPx.roundToInt(), 0) }
+        Box(Modifier.offset { IntOffset(
+                PillLayout.clampedOffsetPx(offsetPx,
+                    with(density) { maxWidth.toPx() },
+                    with(density) { segW.toPx() }).roundToInt(), 0) }
             .width(segW).height(48.dp).clip(RoundedCornerShape(14.dp))
             .background(LuminaDesign.AccentGradient)
             .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(14.dp)))
@@ -273,12 +302,16 @@ fun BottomNav(current: Tab, onSelect: (Tab) -> Unit) {
                     Accent2.copy(alpha = 0.30f))), RoundedCornerShape(28.dp))
                 .padding(6.dp),
         ) {
-            val segW = (maxWidth - 12.dp) / Tab.entries.size
+            val segW = PillLayout.segmentWidth(maxWidth, Tab.entries.size)
             val density = LocalDensity.current
             val target = with(density) { (segW * current.ordinal).toPx() }
             val offsetPx by animateFloatAsState(target,
                 spring(dampingRatio = 0.68f, stiffness = 380f), label = "navPill")
-            Box(Modifier.offset { IntOffset(offsetPx.roundToInt(), 0) }
+            Box(Modifier.offset { IntOffset(
+                    PillLayout.clampedOffsetPx(offsetPx,
+                        with(density) { maxWidth.toPx() },
+                        with(density) { segW.toPx() }).roundToInt(), 0) }
+                .semantics { contentDescription = "Nav selection pill" }
                 .width(segW).height(60.dp).clip(RoundedCornerShape(23.dp))
                 .background(LuminaDesign.AccentGradient)
                 .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(23.dp)))
@@ -301,7 +334,7 @@ fun BottomNav(current: Tab, onSelect: (Tab) -> Unit) {
                                 translationY = if (selected) -2f else 0f
                             })
                         Spacer(Modifier.height(3.dp))
-                        Text(tab.label, fontSize = 11.sp,
+                        Text(tab.label, fontSize = 11.sp, maxLines = 1,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = if (selected) Color.White else Muted)
                     }

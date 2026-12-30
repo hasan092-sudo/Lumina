@@ -32,7 +32,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -79,6 +81,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -86,6 +89,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -184,7 +188,8 @@ fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home) {
     Surface(Modifier.fillMaxSize(), color = Ink) {
       Box(Modifier.fillMaxSize()) {
         SwipeBackContainer(enabled = history.canGoBack, onBack = { goBack() }) {
-          Box(Modifier.fillMaxSize()) {
+          BoxWithConstraints(Modifier.fillMaxSize()) {
+            val screenH = maxHeight
         // 1) Full-screen live canvas — the photo IS the screen (video pattern).
         CanvasPreview(
             settings, { update(it) }, gesture = gesture,
@@ -207,32 +212,37 @@ fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home) {
                     Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()
                         .background(Brush.verticalGradient(listOf(
                             Color.Black.copy(alpha = 0.42f), Color.Transparent)))
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LogoMark(Modifier.size(44.dp))
-                    Spacer(Modifier.size(10.dp))
+                    LogoMark(Modifier.size(38.dp))
+                    Spacer(Modifier.size(9.dp))
                     Column(Modifier.weight(1f)) {
                         Text(if (tab == Tab.Home) "Lumina" else tab.label,
-                            fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                            fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, color = Color.White,
                             letterSpacing = (-0.3).sp)
                         Text(when (tab) {
                             Tab.Home -> "Liquid-glass lock clock"
                             Tab.Wallpaper -> "Photo, flip cards or video"
                             Tab.Effects -> "Shake the phone to feel it"
                             Tab.Decorate -> "Filters, stickers, pet, words"
-                            Tab.Clock -> "Glass, motion, permissions"
-                        }, fontSize = 12.sp, color = Color.White.copy(alpha = 0.82f))
+                            Tab.Clock -> "Glass · motion · permissions"
+                        }, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = Color.White.copy(alpha = 0.82f))
                     }
                     AddPhotoButton(settings, { update(it) })
                 }
                 // 3) Bottom sheet of controls + slim toolbar (video pattern).
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    // v1.4.1: proportion-based — peek 25% / expanded 55% of the
+                    // real screen height, so the clock is never clipped and the
+                    // canvas stays dominant on tall phones.
                     val sheetH by androidx.compose.animation.core.animateDpAsState(
-                        if (sheetExpanded) 560.dp else 318.dp,
-                        spring(dampingRatio = 0.82f, stiffness = 300f), label = "sheet")
+                        SheetLayout.height(screenH, sheetExpanded),
+                        spring(dampingRatio = 0.85f, stiffness = 300f), label = "sheet")
                     Column(
                         Modifier.fillMaxWidth().height(sheetH)
+                            .semantics { contentDescription = "Controls sheet" }
                             .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
                             .background(Brush.verticalGradient(listOf(
                                 Color(0xFF171B42).copy(alpha = 0.97f),
@@ -242,7 +252,18 @@ fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home) {
                                 Accent2.copy(alpha = 0.22f))),
                                 RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)),
                     ) {
+                        var handleDrag by remember { mutableStateOf(0f) }
                         Box(Modifier.fillMaxWidth()
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures(
+                                    onDragStart = { handleDrag = 0f },
+                                    onVerticalDrag = { _, dy -> handleDrag += dy },
+                                    onDragEnd = {
+                                        if (handleDrag < -36f) sheetExpanded = true
+                                        else if (handleDrag > 36f) sheetExpanded = false
+                                    },
+                                )
+                            }
                             .pressScale { sheetExpanded = !sheetExpanded }
                             .semantics { contentDescription =
                                 if (sheetExpanded) "Collapse controls" else "Expand controls" }
@@ -265,7 +286,7 @@ fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home) {
                                 Modifier.fillMaxSize()
                                     .verticalScroll(scrollStates.getValue(current))
                                     .padding(horizontal = 18.dp)
-                                    .padding(bottom = 18.dp),
+                                    .padding(top = 6.dp, bottom = 18.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 when (current) {
@@ -443,7 +464,7 @@ internal fun AddPhotoButton(
                 Toast.LENGTH_LONG).show()
         }
     }
-    Row(modifier.height(48.dp).clip(CircleShape)
+    Row(modifier.height(42.dp).clip(CircleShape)
         .background(Brush.linearGradient(listOf(
             Color(0xFF1E1B4B).copy(alpha = 0.82f), Color(0xFF083344).copy(alpha = 0.82f))))
         .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
@@ -452,12 +473,12 @@ internal fun AddPhotoButton(
                 ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
         .semantics { contentDescription = "Add or change photo" }
-        .padding(horizontal = 16.dp),
+        .padding(horizontal = 13.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(R.drawable.ic_image), null, tint = Color.White,
-            modifier = Modifier.size(20.dp))
-        Spacer(Modifier.size(8.dp))
-        Text("Add / change photo", fontSize = 13.sp,
+            modifier = Modifier.size(18.dp))
+        Spacer(Modifier.size(7.dp))
+        Text("Add photo", fontSize = 13.sp, maxLines = 1,
             fontWeight = FontWeight.SemiBold, color = Color.White)
     }
 }
@@ -605,7 +626,7 @@ internal fun WallpaperTab(
             }) {
                 when (sourceIndex) {
                     0 -> {
-                        Text("Use the Add / change photo button at the top — " +
+                        Text("Use the Add photo button at the top — " +
                             "it is on every tab, and changing the photo never resets " +
                             "your effects or clock settings.",
                             fontSize = 13.sp, color = Muted, lineHeight = 19.sp)

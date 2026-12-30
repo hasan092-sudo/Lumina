@@ -32,7 +32,7 @@ import java.time.LocalDateTime
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w411dp-h891dp")
+@Config(sdk = [34], qualifiers = "w411dp-h914dp")
 class UiTest {
     @get:Rule val composeRule = createComposeRule()
     private val shotDir = File("../screenshots").apply { mkdirs() }
@@ -443,6 +443,22 @@ class UiTest {
             composeRule.onNodeWithContentDescription("Tab $label").assertIsDisplayed()
         }
         composeRule.onNodeWithText(sheetText).assertExists()
+        // v1.4.1 layout gates at real tall-phone aspect (1080x2400):
+        val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        val sheet = composeRule.onNodeWithContentDescription("Controls sheet")
+            .fetchSemanticsNode().boundsInRoot
+        val sheetFrac = sheet.height / root.height
+        assertTrue("sheet peek fraction $sheetFrac must be ~0.25",
+            sheetFrac in 0.20f..0.30f)
+        val pill = composeRule.onNodeWithContentDescription("Nav selection pill")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("nav pill $pill must stay inside root $root",
+            pill.left >= root.left - 1f && pill.right <= root.right + 1f)
+        val tabNode = composeRule.onNodeWithContentDescription("Tab ${tab.label}")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("pill $pill must align with selected tab $tabNode",
+            kotlin.math.abs(pill.left - tabNode.left) < 4f &&
+            kotlin.math.abs(pill.width - tabNode.width) < 4f)
         composeRule.onRoot().captureRoboImage(File(shotDir, file))
     }
 
@@ -451,4 +467,23 @@ class UiTest {
     @Test fun canvasEffectsScreenshot() = canvasShot(Tab.Effects, "canvas-effects.png", "Combinations")
     @Test fun canvasDecorateScreenshot() = canvasShot(Tab.Decorate, "canvas-decorate.png", "Wallpaper filter")
     @Test fun canvasClockScreenshot() = canvasShot(Tab.Clock, "canvas-clock.png", "Clock size")
+
+    @Test fun canvasClockSheetExpandedScreenshot() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { LuminaTheme { LuminaApp(initialTab = Tab.Clock) } }
+        composeRule.mainClock.advanceTimeBy(4000)
+        composeRule.onNodeWithContentDescription("Expand controls").performClick()
+        composeRule.mainClock.advanceTimeBy(3000)
+        composeRule.onNodeWithContentDescription("Collapse controls").assertIsDisplayed()
+        val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        val sheet = composeRule.onNodeWithContentDescription("Controls sheet")
+            .fetchSemanticsNode().boundsInRoot
+        val frac = sheet.height / root.height
+        assertTrue("expanded sheet fraction $frac must be ~0.55", frac in 0.50f..0.60f)
+        composeRule.onRoot().captureRoboImage(File(shotDir, "canvas-clock-expanded.png"))
+        // Collapse back to peek.
+        composeRule.onNodeWithContentDescription("Collapse controls").performClick()
+        composeRule.mainClock.advanceTimeBy(3000)
+        composeRule.onNodeWithContentDescription("Expand controls").assertIsDisplayed()
+    }
 }

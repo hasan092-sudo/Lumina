@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.unit.dp
 import org.junit.Test
 
 /** v1.2: tab history, both-edge swipe-back, control map, add-photo rules. */
@@ -116,5 +117,24 @@ class NavTest {
         val before = LuminaSettings(wallpaperId = "rose", wallpaperSource = 2,
             dynamicEffect = 4, customText = "Hi", petEnabled = true)
         assertEquals(before, PhotoApply.cancelled(before))
+    }
+
+    @Test fun sheetHeightsAreScreenProportions() {
+        // Tall phone 914dp: peek 25%, expanded 55% — clock never clipped.
+        assertEquals(228.5f, SheetLayout.height(914.dp, false).value, 0.01f)
+        assertEquals(502.7f, SheetLayout.height(914.dp, true).value, 0.01f)
+        assertTrue(SheetLayout.PEEK_FRACTION in 0.22f..0.28f)
+        assertTrue(SheetLayout.EXPANDED_FRACTION in 0.50f..0.60f)
+        // Canvas above peek sheet + ~10% nav stays dominant.
+        assertTrue(SheetLayout.canvasVisibleFraction(0.10f) >= 0.65f)
+    }
+
+    @Test fun pillGeometryStaysInsideBar() {
+        val seg = PillLayout.segmentWidth(383.dp, 5)
+        assertEquals(76.6f, seg.value, 0.01f)
+        // Spring overshoot beyond either end is clamped inside.
+        assertEquals(0f, PillLayout.clampedOffsetPx(-40f, 1005f, 201f), 0.01f)
+        assertEquals(804f, PillLayout.clampedOffsetPx(900f, 1005f, 201f), 0.01f)
+        assertEquals(402f, PillLayout.clampedOffsetPx(402f, 1005f, 201f), 0.01f)
     }
 }
