@@ -483,6 +483,72 @@ internal fun AddPhotoButton(
     }
 }
 
+/**
+ * Set-as-wallpaper card (Home + Wallpaper areas): puts the effects ON the
+ * real wallpaper via the live-wallpaper service. Status is read live from
+ * WallpaperManager and refreshed on resume (returning from the picker).
+ */
+@Composable
+internal fun SetWallpaperCard(settings: LuminaSettings) {
+    val context = LocalContext.current
+    var isCurrent by remember { mutableStateOf(isLuminaCurrentWallpaper(context)) }
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME)
+                isCurrent = isLuminaCurrentWallpaper(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+        .background(Brush.linearGradient(listOf(Panel2, Panel)))
+        .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(24.dp))
+        .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Live wallpaper", fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                    color = Color.White)
+                Text(if (isCurrent)
+                    "Lumina is your wallpaper now — effects and clock are live on it. " +
+                        "Change anything here and the wallpaper updates by itself."
+                    else "Put your photo, effect and glass clock ON your real wallpaper — " +
+                        "not just in this preview.",
+                    fontSize = 13.sp, color = Muted, lineHeight = 18.sp)
+            }
+            if (isCurrent) {
+                Text("Active", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                    modifier = Modifier.clip(CircleShape)
+                        .background(Color(0xFF15803D))
+                        .padding(horizontal = 12.dp, vertical = 6.dp))
+            }
+        }
+        GradientButton(if (isCurrent) "Set again / change home or lock" else "Set as wallpaper",
+            modifier = Modifier.fillMaxWidth()
+                .semantics { contentDescription = "Set as wallpaper" }) {
+            runCatching { context.startActivity(setAsWallpaperIntent(context)) }
+                .onFailure {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
+                    }.onFailure {
+                        Toast.makeText(context,
+                            "Your phone did not open the wallpaper picker — " +
+                                "long-press the home screen and choose Lumina under Live wallpapers.",
+                            Toast.LENGTH_LONG).show()
+                    }
+                }
+        }
+        Text("Android asks whether to use it on the Home screen, Lock screen, or both — " +
+            "pick there. Some phones (OriginOS) may word it differently." +
+            if (settings.wallpaperSource == 2)
+                " Video shows its poster frame on the wallpaper with effects and clock; " +
+                    "the moving video plays on the lock overlay."
+            else "",
+            fontSize = 12.sp, color = Muted, lineHeight = 17.sp)
+    }
+}
+
 /* ---------------- Home tab ---------------- */
 
 @Composable
@@ -530,6 +596,7 @@ internal fun HomeTab(
                 modifier = Modifier.fillMaxWidth(),
                 icon = { Icon(painterResource(R.drawable.ic_expand), null, tint = Color.White,
                     modifier = Modifier.size(22.dp)) }) { preview(true) }
+            SetWallpaperCard(settings)
             Text("Your setup — tap to change", fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold, color = Muted)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -618,6 +685,7 @@ internal fun WallpaperTab(
                     }
                 }
             }
+        SetWallpaperCard(settings)
         SectionCard(2, "Choose", when (sourceIndex) {
                 0 -> "Your own photo, saved inside Lumina"
                 1 -> "2–4 photos — tilt the phone to flip between them"

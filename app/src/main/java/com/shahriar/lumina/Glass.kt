@@ -328,9 +328,32 @@ fun GlassClock(
     }
     val stickers = remember(settings.stickerData) { StickerLogic.decode(settings.stickerData) }
     ComposeCanvas(modifier) {
-        val w = size.width; val h = size.height
-        if (w <= 0 || h <= 0) return@ComposeCanvas
-        val c = drawContext.canvas.nativeCanvas
+        drawGlassScene(drawContext.canvas.nativeCanvas, size.width, size.height,
+            paints, mesh, weights, stickers, settings, wallpaper, blurred,
+            timeText, dateText, amPm, progress, sweep, tiltX, tiltY, impulse,
+            phase, mask, wiggleX, wiggleY, flipNext, flipProgress, flipDirection,
+            videoMode, charging, hour)
+    }
+}
+
+/**
+ * The full scene as a plain Canvas draw — shared by the Compose preview/lock
+ * screen AND the live-wallpaper engine, so the wallpaper renders exactly
+ * what the preview shows (same pipeline, no fake copy).
+ */
+internal fun drawGlassScene(
+    c: Canvas, w: Float, h: Float,
+    paints: GlassPaints, mesh: WiggleMesh, weights: FloatArray?,
+    stickers: List<Sticker>,
+    settings: LuminaSettings, wallpaper: Bitmap, blurred: Bitmap,
+    timeText: String, dateText: String?, amPm: String?,
+    progress: Float, sweep: Float,
+    tiltX: Float, tiltY: Float, impulse: Float, phase: Float,
+    mask: Bitmap?, wiggleX: Float, wiggleY: Float,
+    flipNext: Bitmap?, flipProgress: Float, flipDirection: Int,
+    videoMode: Boolean, charging: Boolean, hour: Int,
+) {
+        if (w <= 0 || h <= 0) return
         val p = progress.coerceIn(0f, 1.06f)
         val fade = p.coerceIn(0f, 1f)
 
@@ -545,7 +568,6 @@ fun GlassClock(
                 drawPet(c, paints, settings, w, h, fade, phase, tiltX, impulse, charging, hour)
             }
         }
-    }
 }
 
 /** Flip Cards transition between two photos. */

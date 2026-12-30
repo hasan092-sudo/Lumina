@@ -49,6 +49,19 @@
                 android:value="Shows the user's chosen liquid-glass clock over the system lock screen when the screen turns on, only while the user has the effect enabled." />
         </service>
 
+        <service
+            android:name=".LuminaWallpaperService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/wallpaper" />
+        </service>
+
         <receiver
             android:name=".BootReceiver"
             android:exported="true"

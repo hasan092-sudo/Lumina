@@ -4,7 +4,7 @@ Original Android app (package `com.shahriar.lumina`) that brings the
 OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects to
 any phone. All effects are original code; no copied assets or branding.
 
-## Layout (v1.4.1) — full-screen canvas editor
+## Layout (v1.5.0) — full-screen canvas editor
 
 Like a lock-screen editor: the photo fills the **whole screen** as the
 canvas with the glass clock/date overlaid. A slim top bar carries the logo,
@@ -17,7 +17,8 @@ serial order. Everything auto-saves instantly; swipe in from **either**
 screen edge — or system back — to go back. Tap the canvas for full-screen
 preview; brush / pinch-crop / sticker-drag gestures work directly on it.
 
-1. **Home** — Effect ON/OFF, "Preview — shake your device", setup chips.
+1. **Home** — Effect ON/OFF, "Preview — shake your device", **Set as
+   wallpaper** (live wallpaper, below), setup chips.
 2. **Wallpaper** — ① Source (Photo / Flip Cards / Video / Built-in)
    ② Choose ③ Frame (zoom, dim, pinch crop on canvas).
 3. **Effects** — ① Combinations ② Effect picker (Wiggle, Glint, Glowing,
@@ -28,7 +29,7 @@ preview; brush / pinch-crop / sticker-drag gestures work directly on it.
 5. **Clock** — ① Clock ② Glass ③ Animation ④ Permissions & how it works,
    plus Reset all. Clock position is fixed/centred by design.
 
-## Design (v1.4.1)
+## Design (v1.5.0)
 
 - **Logo** — glass bird/wave spiral clock (violet to cyan liquid-glass
   ring, bird head, wave curl, glowing hands), chosen by Shahriar.
@@ -46,7 +47,30 @@ preview; brush / pinch-crop / sticker-drag gestures work directly on it.
   legacy saved offsets migrate to the fixed position on upgrade. Clock
   size, tint, 12/24-hour and date remain customisable.
 
+## Live wallpaper (v1.5.0)
+
+**Set as wallpaper** (Home and Wallpaper areas) opens the system
+live-wallpaper picker with Lumina pre-selected and a real preview. The
+effects then sit **on the actual wallpaper** — same rendering pipeline as
+the editor preview: your photo or built-in art, the selected dynamic
+effect (Wiggle mesh, Glint, Glowing, Water Drop, Waves, Liquid Glass),
+Flip Cards (tilt to flip), filter, stickers, pet, custom text, Depth
+brush layer, and the glass clock + date, driven by tilt/shake sensors.
+Changing any setting in the app updates the wallpaper live — no need to
+re-set it. Rendering pauses when the wallpaper is not visible
+(~30 fps while animated). Android asks whether to apply it to the Home
+screen, Lock screen, or both; wording may differ on OriginOS. Honest
+note: a **video** source shows its poster frame with effects and clock on
+the wallpaper (a video surface cannot be composited under the glass
+clock); the moving video still plays on the lock overlay. Live-wallpaper
+behaviour on OriginOS is phone-untested until confirmed on the device.
+
 ## Changelog
+
+- **v1.5.0** — real live wallpaper (effects + clock on the actual
+  home/lock wallpaper, settings apply live, sensor-driven, pauses when
+  hidden); Set-as-wallpaper card on Home + Wallpaper with live Active
+  status; Decorate hint pill no longer overlaps the date.
 
 - **v1.4.1** — layout proportions from a real-phone screenshot: bottom sheet
   is now screen-proportion based (peek 25% / expanded 55%, drag or tap) so

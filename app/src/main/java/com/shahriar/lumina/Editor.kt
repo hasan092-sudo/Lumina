@@ -257,7 +257,8 @@ fun CanvasPreview(
                     modifier = Modifier.fillMaxSize().alpha(0.38f))
             }
             if (hint != null) {
-                Box(Modifier.align(Alignment.TopCenter).padding(top = 152.dp)
+                // Below the top bar, clear of the date line above the clock.
+                Box(Modifier.align(Alignment.TopCenter).padding(top = 86.dp)
                     .clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
                     .padding(horizontal = 14.dp, vertical = 7.dp)) {
                     Text(hint, fontSize = 12.sp, color = Color.White)
