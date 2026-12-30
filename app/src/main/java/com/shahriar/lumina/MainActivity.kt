@@ -93,12 +93,12 @@ import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 
-val Ink = Color(0xFF05060F)
-val Panel = Color(0xFF12142B)
-val Panel2 = Color(0xFF1B1E3D)
-val Accent = Color(0xFF8B7CFF)
-val Accent2 = Color(0xFF22D3EE)
-val Muted = Color(0xFFA7ABC4)
+val Ink = LuminaDesign.BgMid
+val Panel = LuminaDesign.Card
+val Panel2 = LuminaDesign.CardInner
+val Accent = LuminaDesign.Violet
+val Accent2 = LuminaDesign.Cyan
+val Muted = LuminaDesign.TextMuted
 
 @Composable
 fun LuminaTheme(content: @Composable () -> Unit) {
@@ -106,6 +106,15 @@ fun LuminaTheme(content: @Composable () -> Unit) {
         colorScheme = darkColorScheme(
             primary = Accent, secondary = Accent2, background = Ink, surface = Panel,
             onBackground = Color.White, onSurface = Color.White, onPrimary = Color.White,
+        ),
+        typography = androidx.compose.material3.Typography(
+            displayLarge = androidx.compose.ui.text.TextStyle(
+                fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+            headlineLarge = androidx.compose.ui.text.TextStyle(
+                fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
+            titleLarge = androidx.compose.ui.text.TextStyle(fontWeight = FontWeight.Bold),
+            bodyLarge = androidx.compose.ui.text.TextStyle(lineHeight = 24.sp),
+            labelLarge = androidx.compose.ui.text.TextStyle(fontWeight = FontWeight.SemiBold),
         ),
         content = content,
     )
@@ -165,13 +174,12 @@ fun LuminaApp(resumeTick: Int = 0) {
     // System back gesture/button = same history walk; at Home it exits.
     BackHandler(enabled = history.canGoBack) { goBack() }
 
+    var splashDone by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = Ink) {
+      Box(Modifier.fillMaxSize()) {
+        AuroraBackground()
         SwipeBackContainer(enabled = history.canGoBack, onBack = { goBack() }) {
-            Column(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(listOf(Color(0xFF0B0E2A), Ink, Color(0xFF071826))))
-                    .statusBarsPadding(),
-            ) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(Modifier.weight(1f)) {
                     AnimatedContent(
                         targetState = tab, label = "tab",
@@ -206,6 +214,8 @@ fun LuminaApp(resumeTick: Int = 0) {
                 BottomNav(tab) { goTo(it) }
             }
         }
+        if (!splashDone) SplashOverlay { splashDone = true }
+      }
     }
 }
 
@@ -241,7 +251,7 @@ fun LivePreview(settings: LuminaSettings, modifier: Modifier = Modifier, replayK
                 parallaxX = if (settings.tiltEnabled) -tilt.tiltX * 18f else 0f)
         }
         GlassClock(
-            settings = settings.copy(clockY = settings.clockY + 0.045f),
+            settings = settings.copy(clockY = 0.045f),
             wallpaper = effectiveWallpaper, blurred = blurred,
             timeText = ClockFormat.time(now, settings.hour24),
             dateText = if (settings.showDate) ClockFormat.date(now, long = true) else null,
@@ -267,29 +277,44 @@ fun LivePreview(settings: LuminaSettings, modifier: Modifier = Modifier, replayK
 
 @Composable
 internal fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel2)
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(LuminaDesign.RadiusInner))
+        .background(Brush.linearGradient(listOf(Panel2, Panel)))
+        .border(1.dp, LuminaDesign.Hairline, RoundedCornerShape(LuminaDesign.RadiusInner))
         .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
             Text(subtitle, fontSize = 12.sp, color = Muted, lineHeight = 16.sp)
         }
         Switch(checked = checked, onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Color.White),
+            colors = SwitchDefaults.colors(checkedTrackColor = LuminaDesign.VioletDeep,
+                checkedThumbColor = Color.White, checkedBorderColor = Accent2,
+                uncheckedTrackColor = Color.White.copy(alpha = 0.14f),
+                uncheckedThumbColor = Color(0xFFC9CCE4),
+                uncheckedBorderColor = Color.White.copy(alpha = 0.25f)),
             modifier = Modifier.semantics { contentDescription = title })
     }
 }
 
 @Composable
 internal fun SettingSlider(title: String, valueLabel: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel2)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(LuminaDesign.RadiusInner))
+        .background(Brush.linearGradient(listOf(Panel2, Panel)))
+        .border(1.dp, LuminaDesign.Hairline, RoundedCornerShape(LuminaDesign.RadiusInner))
         .padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Text(valueLabel, fontSize = 13.sp, color = Accent2, fontWeight = FontWeight.SemiBold)
+            Box(Modifier.clip(CircleShape).background(Accent.copy(alpha = 0.20f))
+                .border(1.dp, Accent.copy(alpha = 0.45f), CircleShape)
+                .padding(horizontal = 10.dp, vertical = 3.dp)) {
+                Text(valueLabel, fontSize = 13.sp, color = Color(0xFFA5F3FC),
+                    fontWeight = FontWeight.Bold)
+            }
         }
         Slider(value = value, onValueChange = onChange, valueRange = range,
-            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Accent,
-                inactiveTrackColor = Color.White.copy(alpha = 0.18f)),
+            colors = SliderDefaults.colors(thumbColor = Color.White,
+                activeTrackColor = LuminaDesign.VioletDeep,
+                inactiveTrackColor = Color.White.copy(alpha = 0.16f)),
             modifier = Modifier.semantics { contentDescription = title })
     }
 }
@@ -325,9 +350,10 @@ internal fun AddPhotoButton(
         }
     }
     Row(modifier.height(48.dp).clip(CircleShape)
-        .background(Color.Black.copy(alpha = 0.55f))
-        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-        .clickable {
+        .background(Brush.linearGradient(listOf(
+            Color(0xFF1E1B4B).copy(alpha = 0.82f), Color(0xFF083344).copy(alpha = 0.82f))))
+        .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+        .pressScale {
             picker.launch(PickVisualMediaRequest(
                 ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
@@ -363,10 +389,13 @@ internal fun HomeTab(
     }
     Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(bottom = 24.dp)) {
         TabHeader("Lumina", "Liquid-glass lock clock for any phone")
+        Entrance(0) {
         Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().aspectRatio(0.82f)
-            .clip(RoundedCornerShape(36.dp))
-            .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(36.dp))
-            .clickable { preview(false) }
+            .clip(RoundedCornerShape(38.dp))
+            .border(1.5.dp, Brush.linearGradient(listOf(
+                Color.White.copy(alpha = 0.55f), Accent.copy(alpha = 0.35f),
+                Accent2.copy(alpha = 0.45f))), RoundedCornerShape(38.dp))
+            .pressScale { preview(false) }
             .semantics { contentDescription = "Live preview. Tap for full-screen preview" }) {
             LivePreview(settings, Modifier.fillMaxSize())
             AddPhotoButton(settings, update,
@@ -376,6 +405,7 @@ internal fun HomeTab(
                 .padding(horizontal = 14.dp, vertical = 7.dp)) {
                 Text("Tap to preview full screen", fontSize = 12.sp, color = Color.White)
             }
+        }
         }
         Spacer(Modifier.height(16.dp))
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -401,14 +431,10 @@ internal fun HomeTab(
                 }, colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Color.White),
                     modifier = Modifier.semantics { contentDescription = "Enable effect" })
             }
-            Button(onClick = { preview(true) },
-                modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                Icon(painterResource(R.drawable.ic_expand), null, tint = Color.White,
-                    modifier = Modifier.size(22.dp))
-                Spacer(Modifier.size(10.dp))
-                Text("Preview — shake your device", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            }
+            GradientButton("Preview — shake your device",
+                modifier = Modifier.fillMaxWidth(),
+                icon = { Icon(painterResource(R.drawable.ic_expand), null, tint = Color.White,
+                    modifier = Modifier.size(22.dp)) }) { preview(true) }
             Text("Your setup — tap to change", fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold, color = Muted)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -431,9 +457,10 @@ internal fun HomeTab(
 
 @Composable
 private fun SummaryChip(label: String, value: String, onClick: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(18.dp)).background(Panel)
-        .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
-        .clickable { onClick() }
+    Column(Modifier.clip(RoundedCornerShape(20.dp))
+        .background(Brush.linearGradient(listOf(Panel2, Panel)))
+        .border(1.dp, LuminaDesign.Hairline, RoundedCornerShape(20.dp))
+        .pressScale { onClick() }
         .semantics { contentDescription = "Setup $label $value" }
         .padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(label, fontSize = 11.sp, color = Muted, fontWeight = FontWeight.SemiBold)
@@ -485,7 +512,6 @@ internal fun WallpaperTab(
         StickyPreview(settings, update, gesture = frameGesture,
             hint = when (frameGesture) {
                 PreviewGesture.Crop -> "Pinch to crop · drag to reposition photo"
-                PreviewGesture.MoveClock -> "Hold and drag the clock to adjust position"
                 else -> null
             })
         Spacer(Modifier.height(14.dp))
@@ -653,43 +679,27 @@ internal fun WallpaperTab(
                     }
                 }
             }
-            SectionCard(3, "Frame", "Zoom, dim, crop and clock position") {
+            SectionCard(3, "Frame", "Zoom, dim and crop — the clock stays centred by design") {
                 SettingSlider("Wallpaper zoom", "%.2f×".format(settings.zoom), settings.zoom, 1f..2f) {
                     update(settings.copy(zoom = it))
                 }
                 SettingSlider("Wallpaper dim", "${(settings.dim * 100).toInt()}%", settings.dim, 0f..0.7f) {
                     update(settings.copy(dim = it))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = {
-                        frameGesture = if (frameGesture == PreviewGesture.Crop)
-                            PreviewGesture.None else PreviewGesture.Crop
-                    }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (frameGesture == PreviewGesture.Crop) Accent2 else Accent)) {
-                        Text("Pinch crop", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                            color = if (frameGesture == PreviewGesture.Crop) Color.Black else Color.White)
-                    }
-                    Button(onClick = {
-                        frameGesture = if (frameGesture == PreviewGesture.MoveClock)
-                            PreviewGesture.None else PreviewGesture.MoveClock
-                    }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (frameGesture == PreviewGesture.MoveClock) Accent2 else Accent)) {
-                        Text("Drag clock", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                            color = if (frameGesture == PreviewGesture.MoveClock) Color.Black else Color.White)
-                    }
+                GradientButton(
+                    if (frameGesture == PreviewGesture.Crop) "Pinch crop on — tap to stop" else "Pinch crop",
+                    modifier = Modifier.fillMaxWidth()) {
+                    frameGesture = if (frameGesture == PreviewGesture.Crop)
+                        PreviewGesture.None else PreviewGesture.Crop
                 }
-                Text(when (frameGesture) {
-                    PreviewGesture.Crop -> "Pinch the preview to crop, drag to reposition. Tap Pinch crop again to stop."
-                    PreviewGesture.MoveClock -> "Drag on the preview to move the clock. Tap Drag clock again to stop."
-                    else -> "Turn on Pinch crop or Drag clock, then use the preview above."
-                }, fontSize = 12.sp, color = Muted, lineHeight = 17.sp)
+                Text(if (frameGesture == PreviewGesture.Crop)
+                    "Pinch the preview to crop, drag to reposition the photo."
+                    else "The clock sits fixed in its designed position — only the photo moves.",
+                    fontSize = 12.sp, color = Muted, lineHeight = 17.sp)
                 OutlinedButton(onClick = {
-                    update(settings.copy(clockX = 0f, clockY = 0f,
-                        wallpaperOffsetX = 0f, wallpaperOffsetY = 0f, zoom = 1f))
+                    update(settings.copy(wallpaperOffsetX = 0f, wallpaperOffsetY = 0f, zoom = 1f))
                 }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
-                    Text("Reset position & crop", color = Color.White)
+                    Text("Reset crop", color = Color.White)
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -712,6 +722,8 @@ internal fun ClockTab(
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
+            containerColor = Panel, titleContentColor = Color.White, textContentColor = Muted,
+            shape = RoundedCornerShape(28.dp),
             title = { Text("Reset everything?") },
             text = { Text("Wallpaper, effects, stickers, pet, text and clock settings return " +
                 "to defaults. Your saved photos and video stay in the app.") },
@@ -749,11 +761,7 @@ internal fun ClockTab(
                 SettingSwitch("Show date", "Date above the glass clock", settings.showDate) {
                     update(settings.copy(showDate = it))
                 }
-                OutlinedButton(onClick = { update(settings.copy(clockX = 0f, clockY = 0f)) },
-                    modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
-                    Text("Reset clock position", color = Color.White)
-                }
-                Text("Drag the clock itself in the Wallpaper tab, under Frame.",
+                Text("The clock sits fixed and centred in its designed position.",
                     fontSize = 12.sp, color = Muted)
             }
             SectionCard(2, "Glass", "How the liquid-glass digits look") {

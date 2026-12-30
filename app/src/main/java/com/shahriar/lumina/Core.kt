@@ -25,8 +25,10 @@ data class LuminaSettings(
     val animSpeed: Float = 1.0f,          // 0.6 .. 1.6
     val lightSweep: Boolean = true,
     val shortcuts: Boolean = true,
-    val clockX: Float = 0f,               // -0.25..0.25 of width (editor drag)
-    val clockY: Float = 0f,               // -0.25..0.25 of height
+    // Clock position is fixed by design (v1.3): no drag offsets. Legacy
+    // saved offsets are ignored on load so upgraders get the centred clock.
+    val clockX: Float = 0f,
+    val clockY: Float = 0f,
     val wallpaperOffsetX: Float = 0f,     // -0.3..0.3 pinch-crop pan
     val wallpaperOffsetY: Float = 0f,
     val tiltEnabled: Boolean = true,
@@ -63,7 +65,7 @@ data class LuminaSettings(
         glassBrightness = glassBrightness.coerceIn(0f, 1f),
         blur = blur.coerceIn(0f, 1f), tintIndex = tintIndex.coerceIn(0, TINTS.lastIndex),
         animSpeed = animSpeed.coerceIn(0.6f, 1.6f),
-        clockX = clockX.coerceIn(-0.25f, 0.25f), clockY = clockY.coerceIn(-0.25f, 0.25f),
+        clockX = 0f, clockY = 0f, // fixed designed position, always centred
         wallpaperOffsetX = wallpaperOffsetX.coerceIn(-0.3f, 0.3f),
         wallpaperOffsetY = wallpaperOffsetY.coerceIn(-0.3f, 0.3f),
         tiltSensitivity = tiltSensitivity.coerceIn(0.3f, 2f),
@@ -127,7 +129,7 @@ class SettingsStore(context: Context) {
         animSpeed = prefs.getFloat("animSpeed", 1f),
         lightSweep = prefs.getBoolean("lightSweep", true),
         shortcuts = prefs.getBoolean("shortcuts", true),
-        clockX = prefs.getFloat("clockX", 0f), clockY = prefs.getFloat("clockY", 0f),
+        clockX = 0f, clockY = 0f, // legacy drag offsets migrated away (v1.3)
         wallpaperOffsetX = prefs.getFloat("wpOffX", 0f), wallpaperOffsetY = prefs.getFloat("wpOffY", 0f),
         tiltEnabled = prefs.getBoolean("tiltEnabled", true),
         tiltSensitivity = prefs.getFloat("tiltSensitivity", 1f),

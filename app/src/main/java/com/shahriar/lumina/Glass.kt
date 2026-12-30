@@ -356,6 +356,9 @@ fun GlassClock(
         val hugeWidth = w * 0.97f * settings.clockSize
         val smallWidth = w * 0.34f
         val targetWidth = lerp(smallWidth, hugeWidth, p)
+        // Fixed designed position; clockY here is only an internal per-surface
+        // layout offset set by previews (user drag was removed in v1.3 and
+        // saved offsets are zeroed on load/coerce).
         val centerY = lerp(h * 0.40f, h * 0.285f, fade) + settings.clockY * h * fade
         val paint = paints.textPaint
         paint.textSize = 100f
@@ -365,7 +368,7 @@ fun GlassClock(
         val fm = paint.fontMetrics
         val textHeight = fm.descent - fm.ascent
         val baseline = centerY + textHeight / 2f - fm.descent
-        val x = w * (0.5f + settings.clockX * fade)
+        val x = w * 0.5f // always centred
 
         // Soft shadow under glass digits.
         if (fade > 0.05f) {

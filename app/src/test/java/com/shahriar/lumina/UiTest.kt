@@ -89,7 +89,9 @@ class UiTest {
         composeRule.onNodeWithContentDescription("Deep Ocean").performScrollTo().performClick()
         composeRule.onNodeWithText("Wallpaper zoom").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Pinch crop").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Drag clock").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("The clock sits fixed in its designed position — only the photo moves.")
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Reset crop").performScrollTo().assertIsDisplayed()
         composeRule.onRoot().captureRoboImage(File(shotDir, "tab-wallpaper.png"))
     }
 
@@ -114,6 +116,29 @@ class UiTest {
         composeRule.onRoot().captureRoboImage(File(shotDir, "tab-clock.png"))
     }
 
+    @Test fun splashAndLogoScreenshot() {
+        var done = false
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { LuminaTheme { SplashOverlay { done = true } } }
+        composeRule.mainClock.advanceTimeBy(700)
+        composeRule.onNodeWithText("Lumina").assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage(File(shotDir, "splash.png"))
+        composeRule.mainClock.advanceTimeBy(4000)
+        assertTrue("splash finishes and hands over", done)
+    }
+
+    @Test fun logoMarkLargeScreenshot() {
+        composeRule.setContent { LuminaTheme {
+            androidx.compose.foundation.layout.Box(
+                Modifier.fillMaxSize().androidxBackground(),
+                contentAlignment = androidx.compose.ui.Alignment.Center) {
+                LogoMark(Modifier.fillMaxSize())
+            }
+        } }
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.onRoot().captureRoboImage(File(shotDir, "logo-large.png"))
+    }
+
     @Test fun settingsPersistRoundTrip() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val store = SettingsStore(context)
@@ -128,7 +153,9 @@ class UiTest {
             tiltEnabled = false, tiltSensitivity = 1.5f, refraction = 0.9f,
             dynamicEffect = 2, effectArea = 1)
         store.save(s2); val loaded2 = store.load()
-        assertEquals(0.12f, loaded2.clockX); assertEquals(2, loaded2.dynamicEffect)
+        // v1.3: legacy clock drag offsets migrate to the fixed centred clock.
+        assertEquals(0f, loaded2.clockX); assertEquals(0f, loaded2.clockY)
+        assertEquals(2, loaded2.dynamicEffect)
         assertEquals(1, loaded2.effectArea); assertFalse(loaded2.tiltEnabled)
         assertEquals(0.9f, loaded2.refraction)
         store.save(LuminaSettings()) // leave clean state for other tests
@@ -191,7 +218,7 @@ class UiTest {
             .performScrollTo().performClick()
         assertEquals(1, saved?.effectArea)
         composeRule.onNodeWithText("Brush size").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Clear painted area").performScrollTo().performClick()
+        composeRule.onNodeWithText("Clear area").performScrollTo().performClick()
         composeRule.onNodeWithText("Depth — clock behind subject").performScrollTo().assertIsDisplayed()
         composeRule.onRoot().captureRoboImage(File(shotDir, "tab-effects.png"))
         WallpaperStore.maskFile(context, "aurora").delete()

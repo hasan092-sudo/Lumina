@@ -10,7 +10,19 @@ import android.graphics.PorterDuffXfermode
 import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,7 +82,7 @@ import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 
 /** What a finger drag on the sticky preview does right now. */
-enum class PreviewGesture { None, MoveClock, Crop, Brush, DecorateDrag }
+enum class PreviewGesture { None, Crop, Brush, DecorateDrag }
 
 /** Brush mask holder: paints, erases, auto-saves on stroke end (no Apply). */
 class MaskHolder(val bitmap: Bitmap) {
@@ -141,19 +153,14 @@ fun StickyPreview(
             Modifier.fillMaxWidth()
                 .animateContentSize(spring(dampingRatio = 0.8f, stiffness = 300f))
                 .height(if (expanded) 318.dp else 168.dp)
-                .clip(RoundedCornerShape(30.dp))
-                .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(30.dp))
+                .clip(RoundedCornerShape(32.dp))
+                .border(1.5.dp, Brush.linearGradient(listOf(
+                    Color.White.copy(alpha = 0.5f), Accent.copy(alpha = 0.3f),
+                    Accent2.copy(alpha = 0.4f))), RoundedCornerShape(32.dp))
                 .onSizeChanged { previewSize = it }
                 .pointerInput(gesture, selectedSticker) {
                     when (gesture) {
                         PreviewGesture.None -> Unit
-                        PreviewGesture.MoveClock -> detectDragGestures { change, drag ->
-                            change.consume()
-                            if (previewSize.width > 0) update(settings.copy(
-                                clockX = (settings.clockX + drag.x / previewSize.width).coerceIn(-0.25f, 0.25f),
-                                clockY = (settings.clockY + drag.y / previewSize.height).coerceIn(-0.25f, 0.25f),
-                            ))
-                        }
                         PreviewGesture.Crop -> detectTransformGestures { _, pan, zoomChange, _ ->
                             if (previewSize.width > 0) update(settings.copy(
                                 zoom = (settings.zoom * zoomChange).coerceIn(1f, 2f),
@@ -212,9 +219,7 @@ fun StickyPreview(
                     parallaxX = if (settings.tiltEnabled) -tilt.tiltX * 14f else 0f)
             }
             GlassClock(
-                settings = settings.copy(
-                    clockY = settings.clockY + 0.10f,
-                    clockSize = settings.clockSize * 0.92f),
+                settings = settings.copy(clockY = 0.10f, clockSize = settings.clockSize * 0.92f),
                 wallpaper = if (settings.wallpaperSource == 1) flip.current ?: wallpaper else wallpaper,
                 blurred = blurred,
                 timeText = ClockFormat.time(now, settings.hour24),
@@ -265,12 +270,112 @@ fun StickyPreview(
     }
 }
 
-/** Tab header: big title + subtitle, no back button (bottom nav + swipe-back). */
+/** Tab header: logo mark + gradient title + subtitle. */
 @Composable
 fun TabHeader(title: String, subtitle: String) {
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-        Text(title, fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        Text(subtitle, fontSize = 13.sp, color = Muted)
+    Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        LogoMark(Modifier.size(52.dp))
+        Spacer(Modifier.size(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                letterSpacing = (-0.4).sp)
+            Text(subtitle, fontSize = 13.sp, color = Muted)
+        }
+    }
+}
+
+/** Animated mini-preview art inside each effect tile (drawn, no emoji). */
+@Composable
+fun EffectTileArt(index: Int, modifier: Modifier = Modifier) {
+    val enabled = animationsEnabled()
+    val phase = if (enabled) {
+        val t = rememberInfiniteTransition(label = "tile$index")
+        val v by t.animateFloat(0f, 6.283f,
+            infiniteRepeatable(tween(2600), RepeatMode.Restart), label = "phase")
+        v
+    } else 1.2f
+    Canvas(modifier) {
+        val w = size.width; val h = size.height; val cx = w / 2f; val cy = h / 2f
+        val white = Color.White
+        when (index) {
+            4 -> { // Wiggle: jelly wave lines
+                for (row in 0..2) {
+                    val path = Path()
+                    for (i in 0..24) {
+                        val fx = i / 24f
+                        val y = h * (0.32f + row * 0.18f) +
+                            sin(fx * 6.28f + phase + row) * h * 0.07f
+                        if (i == 0) path.moveTo(w * 0.14f + fx * w * 0.72f, y)
+                        else path.lineTo(w * 0.14f + fx * w * 0.72f, y)
+                    }
+                    drawPath(path, white.copy(alpha = 0.95f - row * 0.22f),
+                        style = Stroke(width = 4.5f, cap = StrokeCap.Round))
+                }
+            }
+            5 -> { // Glint: sparkles
+                fun spark(sx: Float, sy: Float, sr: Float, a: Float) {
+                    val p = Path().apply {
+                        moveTo(sx, sy - sr); lineTo(sx + sr * 0.22f, sy - sr * 0.22f)
+                        lineTo(sx + sr, sy); lineTo(sx + sr * 0.22f, sy + sr * 0.22f)
+                        lineTo(sx, sy + sr); lineTo(sx - sr * 0.22f, sy + sr * 0.22f)
+                        lineTo(sx - sr, sy); lineTo(sx - sr * 0.22f, sy - sr * 0.22f); close()
+                    }
+                    drawPath(p, white.copy(alpha = a))
+                }
+                val pulse = 0.85f + 0.25f * sin(phase)
+                spark(cx, cy, w * 0.20f * pulse, 0.95f)
+                spark(cx - w * 0.28f, cy + h * 0.22f, w * 0.10f, 0.7f)
+                spark(cx + w * 0.28f, cy - h * 0.20f, w * 0.08f, 0.8f)
+            }
+            6 -> { // Glowing: breathing flower
+                val breathe = 0.9f + 0.12f * sin(phase * 0.7f)
+                for (i in 0 until 6) {
+                    val a = phase * 0.15f + i * 1.047f
+                    drawCircle(white.copy(alpha = 0.55f), w * 0.13f * breathe,
+                        Offset(cx + cos(a) * w * 0.17f, cy + sin(a) * w * 0.17f))
+                }
+                drawCircle(Color(0xFFFDE68A), w * 0.10f * breathe, Offset(cx, cy))
+            }
+            1 -> { // Water Drop: droplet + ripple
+                val p = Path().apply {
+                    moveTo(cx, cy - h * 0.30f)
+                    cubicTo(cx + w * 0.20f, cy - h * 0.02f, cx + w * 0.20f, cy + h * 0.10f,
+                        cx + w * 0.20f, cy + h * 0.16f)
+                    cubicTo(cx + w * 0.20f, cy + h * 0.30f, cx + w * 0.10f, cy + h * 0.36f, cx, cy + h * 0.36f)
+                    cubicTo(cx - w * 0.10f, cy + h * 0.36f, cx - w * 0.20f, cy + h * 0.30f,
+                        cx - w * 0.20f, cy + h * 0.16f)
+                    cubicTo(cx - w * 0.20f, cy + h * 0.10f, cx - w * 0.20f, cy - h * 0.02f,
+                        cx, cy - h * 0.30f)
+                    close()
+                }
+                drawPath(p, white.copy(alpha = 0.9f))
+                drawCircle(white.copy(alpha = 0.35f), w * (0.30f + 0.05f * sin(phase)),
+                    Offset(cx, cy + h * 0.36f), style = Stroke(width = 3f))
+            }
+            2 -> { // Waves
+                for (row in 0..1) {
+                    val path = Path()
+                    for (i in 0..24) {
+                        val fx = i / 24f
+                        val y = h * (0.42f + row * 0.2f) + sin(fx * 9.4f - phase * 1.6f) * h * 0.08f
+                        if (i == 0) path.moveTo(w * 0.12f + fx * w * 0.76f, y)
+                        else path.lineTo(w * 0.12f + fx * w * 0.76f, y)
+                    }
+                    drawPath(path, white.copy(alpha = 0.95f - row * 0.3f),
+                        style = Stroke(width = 4.5f, cap = StrokeCap.Round))
+                }
+            }
+            3 -> { // Liquid Glass: lens rings
+                drawCircle(white.copy(alpha = 0.9f), w * 0.24f, Offset(cx, cy),
+                    style = Stroke(width = 5f))
+                drawCircle(white.copy(alpha = 0.45f), w * 0.15f, Offset(cx, cy),
+                    style = Stroke(width = 4f))
+                drawCircle(white, w * 0.045f, Offset(cx - w * 0.10f, cy - h * 0.14f))
+            }
+            else -> drawLine(white.copy(alpha = 0.7f), Offset(w * 0.32f, cy),
+                Offset(w * 0.68f, cy), strokeWidth = 5f, cap = StrokeCap.Round)
+        }
     }
 }
 
@@ -316,10 +421,11 @@ fun EffectsTab(
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Presets.ALL.forEach { preset ->
-                        Column(Modifier.size(width = 136.dp, height = 104.dp)
-                            .clip(RoundedCornerShape(18.dp)).background(Panel2)
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
-                            .clickable {
+                        Column(Modifier.size(width = 140.dp, height = 108.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Brush.linearGradient(listOf(Panel2, Panel)))
+                            .border(1.dp, LuminaDesign.Hairline, RoundedCornerShape(20.dp))
+                            .pressScale {
                                 val next = preset.apply(settings)
                                 update(next)
                                 if (next.effectArea == 1) brushing = true
@@ -363,15 +469,13 @@ fun EffectsTab(
                                     .border(if (selected) 2.5.dp else 1.dp,
                                         if (selected) Accent2 else Color.White.copy(alpha = 0.15f),
                                         RoundedCornerShape(16.dp))
-                                    .clickable {
+                                    .pressScale {
                                         update(settings.copy(dynamicEffect = index))
                                         if (index == LuminaSettings.EFFECT_WIGGLE) testTrigger++
                                     }
                                     .semantics { contentDescription = "Effect $name" },
                                     contentAlignment = Alignment.Center) {
-                                    Text(when (index) {
-                                        4 -> "∿"; 5 -> "✦"; 6 -> "❀"; 1 -> "◍"; 2 -> "≈"; 3 -> "◎"; else -> "—"
-                                    }, fontSize = 26.sp, color = Color.White)
+                                    EffectTileArt(index, Modifier.fillMaxSize().padding(8.dp))
                                 }
                                 Spacer(Modifier.height(5.dp))
                                 Text(name, fontSize = 11.sp, color = if (selected) Color.White else Muted)
@@ -438,14 +542,14 @@ fun EffectsTab(
                             modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (brushing) Accent2 else Accent)) {
-                            Text(if (brushing) "Brushing… tap to stop" else "Start brushing",
-                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            Text(if (brushing) "Brushing… stop" else "Start brushing",
+                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                                 color = if (brushing) Color.Black else Color.White)
                         }
                         OutlinedButton(onClick = {
                             holder.clear(); holder.save(context, settings.wallpaperId)
                         }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(16.dp)) {
-                            Text("Clear painted area", color = Color.White, fontSize = 14.sp)
+                            Text("Clear area", color = Color.White, fontSize = 13.sp, maxLines = 1)
                         }
                     }
                 }
@@ -510,10 +614,11 @@ fun DecorateTab(
                         rowNames.forEach { name ->
                             val index = LuminaSettings.FILTER_NAMES.indexOf(name)
                             val selected = settings.filterIndex == index
-                            Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) Accent else Panel2)
-                                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-                                .clickable { update(settings.copy(filterIndex = index)) }
+                            Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(15.dp))
+                                .background(if (selected) LuminaDesign.AccentGradient
+                                    else Brush.linearGradient(listOf(Panel2, Panel2)))
+                                .border(1.dp, LuminaDesign.Hairline, RoundedCornerShape(15.dp))
+                                .pressScale { update(settings.copy(filterIndex = index)) }
                                 .semantics { contentDescription = "Filter $name" },
                                 contentAlignment = Alignment.Center) {
                                 Text(name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
@@ -535,9 +640,10 @@ fun DecorateTab(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StickerLogic.NAMES.forEachIndexed { type, name ->
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.size(62.dp).clip(RoundedCornerShape(16.dp)).background(Panel2)
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
-                                .clickable {
+                            Box(Modifier.size(62.dp).clip(RoundedCornerShape(18.dp))
+                                .background(Brush.linearGradient(listOf(Panel2, Panel)))
+                                .border(1.dp, LuminaDesign.Hairline, RoundedCornerShape(18.dp))
+                                .pressScale {
                                     val list = StickerLogic.decode(settings.stickerData).toMutableList()
                                     list.add(Sticker(type, 0.5f, 0.55f, 1f, 0f))
                                     selectedSticker = list.lastIndex

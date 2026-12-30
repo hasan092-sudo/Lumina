@@ -17,11 +17,17 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -141,7 +147,7 @@ object ControlMap {
         "Flip photos add/reorder/remove" to Tab.Wallpaper, "Flip transition" to Tab.Wallpaper,
         "Choose my video" to Tab.Wallpaper, "Built-in wallpapers" to Tab.Wallpaper,
         "Wallpaper zoom" to Tab.Wallpaper, "Wallpaper dim" to Tab.Wallpaper,
-        "Pinch crop" to Tab.Wallpaper, "Drag clock position" to Tab.Wallpaper,
+        "Pinch crop" to Tab.Wallpaper,
         "Reset position & crop" to Tab.Wallpaper,
         // Effects ①②③④⑤
         "Combinations presets" to Tab.Effects, "Dynamic effect picker" to Tab.Effects,
@@ -160,7 +166,7 @@ object ControlMap {
         "Text size" to Tab.Decorate, "Text colour" to Tab.Decorate,
         // Clock ①②③④
         "Clock size" to Tab.Clock, "Time format 12/24" to Tab.Clock,
-        "Show date" to Tab.Clock, "Clock position reset" to Tab.Clock,
+        "Show date" to Tab.Clock,
         "Glass opacity" to Tab.Clock, "Glass brightness" to Tab.Clock,
         "Frosted blur" to Tab.Clock, "Glass tint" to Tab.Clock,
         "Refraction" to Tab.Clock,
@@ -174,7 +180,7 @@ object ControlMap {
 
 /* ---------------- shared organised pieces ---------------- */
 
-/** Numbered section card: ① header + one-line description + controls. */
+/** Numbered section card: gradient chip header + glass body + entrance. */
 @Composable
 fun SectionCard(
     number: Int,
@@ -182,31 +188,37 @@ fun SectionCard(
     description: String,
     content: @Composable () -> Unit,
 ) {
+    Entrance(number) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Panel)
-            .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(24.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(LuminaDesign.RadiusCard))
+            .background(LuminaDesign.CardGradient)
+            .border(1.dp, Brush.linearGradient(listOf(
+                Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f),
+                Accent2.copy(alpha = 0.18f))), RoundedCornerShape(LuminaDesign.RadiusCard))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(30.dp).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(Accent, Accent2))),
+                Modifier.size(32.dp).clip(CircleShape)
+                    .background(LuminaDesign.AccentGradient)
+                    .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Text("$number", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Text(description, fontSize = 12.sp, color = Muted, lineHeight = 16.sp)
             }
         }
         content()
     }
+    }
 }
 
-/** Segmented choice row (48dp targets), used consistently everywhere. */
+/** Segmented choice row: spring-sliding gradient indicator, 48dp targets. */
 @Composable
 fun SegmentedRow(
     options: List<String>,
@@ -214,57 +226,86 @@ fun SegmentedRow(
     descriptionPrefix: String,
     onSelect: (Int) -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.07f)).padding(4.dp),
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, LuminaDesign.Hairline, RoundedCornerShape(17.dp))
+            .padding(4.dp),
     ) {
-        options.forEachIndexed { i, label ->
-            val isSel = i == selected
-            Box(
-                Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(13.dp))
-                    .background(if (isSel) Accent else Color.Transparent)
-                    .clickable { onSelect(i) }
-                    .semantics { contentDescription = "$descriptionPrefix $label" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    color = if (isSel) Color.White else Muted)
+        val segW = (maxWidth - 8.dp) / options.size.coerceAtLeast(1)
+        val density = LocalDensity.current
+        val target = with(density) { (segW * selected).toPx() }
+        val offsetPx by animateFloatAsState(target,
+            spring(dampingRatio = 0.72f, stiffness = 420f), label = "segment")
+        Box(Modifier.offset { IntOffset(offsetPx.roundToInt(), 0) }
+            .width(segW).height(48.dp).clip(RoundedCornerShape(14.dp))
+            .background(LuminaDesign.AccentGradient)
+            .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(14.dp)))
+        Row(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { i, label ->
+                val isSel = i == selected
+                Box(
+                    Modifier.weight(1f).height(48.dp)
+                        .pressScale { onSelect(i) }
+                        .semantics { contentDescription = "$descriptionPrefix $label" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, fontSize = 13.sp,
+                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isSel) Color.White else Muted)
+                }
             }
         }
     }
 }
 
-/** Bottom navigation: 5 tabs, pill active indicator, icons + labels. */
+/** Bottom navigation: floating glass bar, animated pill, icon micro-motion. */
 @Composable
 fun BottomNav(current: Tab, onSelect: (Tab) -> Unit) {
-    Box(
-        Modifier.fillMaxWidth()
-            .background(Color(0xF20B0E24))
-            .border(1.dp, Color.White.copy(alpha = 0.08f))
-            .navigationBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-    ) {
-        Row(Modifier.fillMaxWidth()) {
-            Tab.entries.forEach { tab ->
-                val selected = tab == current
-                Column(
-                    Modifier.weight(1f).height(58.dp).clip(RoundedCornerShape(20.dp))
-                        .background(
-                            if (selected) Brush.linearGradient(
-                                listOf(Accent.copy(alpha = 0.92f), Accent2.copy(alpha = 0.75f)))
-                            else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)))
-                        .clickable { onSelect(tab) }
-                        .semantics { contentDescription = "Tab ${tab.label}" },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(painterResource(tab.iconRes), null,
-                        tint = if (selected) Color.White else Muted,
-                        modifier = Modifier.size(23.dp))
-                    Spacer(Modifier.height(3.dp))
-                    Text(tab.label, fontSize = 11.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) Color.White else Muted)
+    Box(Modifier.fillMaxWidth().navigationBarsPadding()
+        .padding(horizontal = 14.dp, vertical = 10.dp)) {
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                .background(Brush.linearGradient(listOf(
+                    Color(0xFF1B1F4D).copy(alpha = 0.94f),
+                    Color(0xFF0A2436).copy(alpha = 0.94f))))
+                .border(1.dp, Brush.linearGradient(listOf(
+                    Color.White.copy(alpha = 0.30f), Accent.copy(alpha = 0.25f),
+                    Accent2.copy(alpha = 0.30f))), RoundedCornerShape(28.dp))
+                .padding(6.dp),
+        ) {
+            val segW = (maxWidth - 12.dp) / Tab.entries.size
+            val density = LocalDensity.current
+            val target = with(density) { (segW * current.ordinal).toPx() }
+            val offsetPx by animateFloatAsState(target,
+                spring(dampingRatio = 0.68f, stiffness = 380f), label = "navPill")
+            Box(Modifier.offset { IntOffset(offsetPx.roundToInt(), 0) }
+                .width(segW).height(60.dp).clip(RoundedCornerShape(23.dp))
+                .background(LuminaDesign.AccentGradient)
+                .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(23.dp)))
+            Row(Modifier.fillMaxWidth()) {
+                Tab.entries.forEach { tab ->
+                    val selected = tab == current
+                    val iconScale by animateFloatAsState(if (selected) 1.14f else 1f,
+                        spring(dampingRatio = 0.5f, stiffness = 460f), label = "navIcon")
+                    Column(
+                        Modifier.weight(1f).height(60.dp)
+                            .pressScale { onSelect(tab) }
+                            .semantics { contentDescription = "Tab ${tab.label}" },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(painterResource(tab.iconRes), null,
+                            tint = if (selected) Color.White else Muted,
+                            modifier = Modifier.size(23.dp).graphicsLayer {
+                                scaleX = iconScale; scaleY = iconScale
+                                translationY = if (selected) -2f else 0f
+                            })
+                        Spacer(Modifier.height(3.dp))
+                        Text(tab.label, fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) Color.White else Muted)
+                    }
                 }
             }
         }
@@ -294,8 +335,6 @@ fun SwipeBackContainer(
 
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(
-                listOf(Color(0xFF141838), Ink, Color(0xFF0A2233))))
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 val slop = viewConfiguration.touchSlop
