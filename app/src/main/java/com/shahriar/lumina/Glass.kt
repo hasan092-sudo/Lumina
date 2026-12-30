@@ -39,6 +39,10 @@ val BUILTIN_WALLPAPERS = listOf(
         listOf(Triple(0.70f, 0.30f, 0xFFF472B6.toInt()), Triple(0.15f, 0.55f, 0xFFA855F7.toInt()), Triple(0.55f, 0.85f, 0xFFFB7185.toInt()))),
     BuiltinWallpaper("graphite", "Graphite Glow", 0xFF0A0A0C.toInt(), 0xFF26262E.toInt(), 0xFF050507.toInt(),
         listOf(Triple(0.50f, 0.35f, 0xFF9CA3AF.toInt()), Triple(0.85f, 0.80f, 0xFF4B5563.toInt()), Triple(0.15f, 0.75f, 0xFF6B7280.toInt()))),
+    BuiltinWallpaper("floral-dawn", "Floral Dawn", 0xFF2A0A1E.toInt(), 0xFF8A2A5B.toInt(), 0xFF1E3A2A.toInt(),
+        listOf(Triple(0.30f, 0.35f, 0xFFF9A8D4.toInt()), Triple(0.78f, 0.62f, 0xFFFDBA74.toInt()), Triple(0.55f, 0.88f, 0xFF86EFAC.toInt()))),
+    BuiltinWallpaper("floral-dusk", "Floral Dusk", 0xFF12082E.toInt(), 0xFF5B21B6.toInt(), 0xFF0F2A1E.toInt(),
+        listOf(Triple(0.72f, 0.30f, 0xFFC4B5FD.toInt()), Triple(0.22f, 0.66f, 0xFFF472B6.toInt()), Triple(0.60f, 0.90f, 0xFF5EEAD4.toInt()))),
     BuiltinWallpaper("forest", "Emerald Mist", 0xFF02120B.toInt(), 0xFF065F46.toInt(), 0xFF022C22.toInt(),
         listOf(Triple(0.25f, 0.30f, 0xFF34D399.toInt()), Triple(0.80f, 0.60f, 0xFFA3E635.toInt()), Triple(0.50f, 0.88f, 0xFF0D9488.toInt()))),
 )
@@ -132,6 +136,76 @@ object WallpaperStore {
         return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
     }
 
+    /* ---- Flip Cards photos (flip_0.jpg .. flip_3.jpg) ---- */
+    fun flipFile(context: Context, index: Int) = File(context.filesDir, "flip_$index.jpg")
+    fun flipCount(context: Context): Int {
+        var n = 0; while (n < 4 && flipFile(context, n).exists()) n++; return n
+    }
+    fun flipBitmap(context: Context, index: Int): Bitmap? =
+        flipFile(context, index).takeIf { it.exists() }
+            ?.let { BitmapFactory.decodeFile(it.absolutePath) }
+    /** Append picked photos (max 4 total). Returns new count, or -1 on failure. */
+    fun addFlipPhotos(context: Context, uris: List<Uri>): Int {
+        var count = flipCount(context)
+        for (uri in uris) {
+            if (count >= 4) break
+            val ok = runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds) }
+                var sample = 1
+                while (bounds.outWidth / sample > 1440 || bounds.outHeight / sample > 2560) sample *= 2
+                val bmp = context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null,
+                        BitmapFactory.Options().apply { inSampleSize = sample }) }
+                    ?: return@runCatching false
+                FileOutputStream(flipFile(context, count)).use {
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                true
+            }.getOrDefault(false)
+            if (ok) count++
+        }
+        return count
+    }
+    fun removeFlipPhoto(context: Context, index: Int): Int {
+        val count = flipCount(context)
+        if (index !in 0 until count) return count
+        for (i in index until count - 1) {
+            flipFile(context, i + 1).copyTo(flipFile(context, i), overwrite = true)
+        }
+        flipFile(context, count - 1).delete()
+        return count - 1
+    }
+    fun moveFlipPhoto(context: Context, index: Int, delta: Int): Int {
+        val count = flipCount(context)
+        val target = index + delta
+        if (index !in 0 until count || target !in 0 until count) return index
+        val tmp = File(context.filesDir, "flip_tmp.jpg")
+        flipFile(context, index).copyTo(tmp, overwrite = true)
+        flipFile(context, target).copyTo(flipFile(context, index), overwrite = true)
+        tmp.copyTo(flipFile(context, target), overwrite = true)
+        tmp.delete()
+        return target
+    }
+
+    /* ---- Video wallpaper ---- */
+    fun videoFile(context: Context) = File(context.filesDir, "wallpaper.mp4")
+    fun hasVideo(context: Context) = videoFile(context).exists() && videoFile(context).length() > 0
+    /** Copy picked video in + extract a poster frame for glass refraction. */
+    fun saveVideo(context: Context, uri: Uri): Boolean = runCatching {
+        val input = context.contentResolver.openInputStream(uri) ?: return false
+        FileOutputStream(videoFile(context)).use { out -> input.use { it.copyTo(out) } }
+        val retriever = android.media.MediaMetadataRetriever()
+        retriever.setDataSource(videoFile(context).absolutePath)
+        val frame = retriever.getFrameAtTime(0)
+        retriever.release()
+        if (frame != null) {
+            FileOutputStream(customFile(context)).use { frame.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            cacheKey = null; blurKey = null
+        }
+        true
+    }.getOrDefault(false)
+
     fun generate(wp: BuiltinWallpaper, w: Int = 720, h: Int = 1280): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -158,6 +232,31 @@ object WallpaperStore {
                 cubicTo(w * 0.35f, h * (0.45f + i * 0.07f), w * 0.65f, h * (0.95f + i * 0.04f), w * 1.2f, h * (0.55f + i * 0.07f))
             }
             c.drawPath(p, ribbon)
+        }
+        if (wp.id.startsWith("floral")) {
+            // Original code-drawn glowing flowers: layered petals + bright core.
+            val petal = Paint(Paint.ANTI_ALIAS_FLAG)
+            val flowers = listOf(
+                Triple(0.28f, 0.36f, 0.16f), Triple(0.74f, 0.58f, 0.20f),
+                Triple(0.45f, 0.80f, 0.13f), Triple(0.85f, 0.22f, 0.10f),
+                Triple(0.15f, 0.68f, 0.11f))
+            flowers.forEachIndexed { fi, (fx, fy, fr) ->
+                val cx = w * fx; val cy = h * fy; val r = w * fr
+                val base = wp.glows[fi % wp.glows.size].third
+                for (layer in 2 downTo 0) {
+                    val lr = r * (0.55f + layer * 0.28f)
+                    petal.color = Color.argb(70 + layer * 45, Color.red(base), Color.green(base), Color.blue(base))
+                    for (k in 0 until 6) {
+                        val ang = (k * 60 + layer * 24 + fi * 17) * Math.PI / 180.0
+                        c.drawCircle(cx + (kotlin.math.cos(ang) * lr * 0.62f).toFloat(),
+                            cy + (kotlin.math.sin(ang) * lr * 0.62f).toFloat(), lr * 0.52f, petal)
+                    }
+                }
+                petal.color = Color.argb(235, 255, 240, 200)
+                c.drawCircle(cx, cy, r * 0.20f, petal)
+                petal.color = Color.argb(120, 255, 255, 255)
+                c.drawCircle(cx - r * 0.07f, cy - r * 0.07f, r * 0.08f, petal)
+            }
         }
         // Vignette
         val vig = Paint().apply {
@@ -193,9 +292,23 @@ fun GlassClock(
     tiltY: Float = 0f,
     impulse: Float = 0f,
     phase: Float = 0f,
-    mask: Bitmap? = null,       // custom effect-area mask, if any
+    mask: Bitmap? = null,       // custom effect-area / depth subject mask
+    maskVersion: Int = 0,       // bump when mask pixels change (editor brush)
+    wiggleX: Float = 0f,        // jelly spring position from TiltSnapshot
+    wiggleY: Float = 0f,
+    flipNext: Bitmap? = null,   // Flip Cards incoming photo
+    flipProgress: Float = 0f,   // 0..1 transition progress
+    flipDirection: Int = 1,
+    videoMode: Boolean = false, // video surface behind; skip bitmap wallpaper
+    charging: Boolean = false,
+    hour: Int = 12,
 ) {
     val paints = remember { GlassPaints() }
+    val mesh = remember { WiggleMesh() }
+    val weights = remember(mask, maskVersion, settings.effectArea) {
+        if (mask != null && settings.effectArea == 1) maskWeights(mask, mesh.cols, mesh.rows) else null
+    }
+    val stickers = remember(settings.stickerData) { StickerLogic.decode(settings.stickerData) }
     ComposeCanvas(modifier) {
         val w = size.width; val h = size.height
         if (w <= 0 || h <= 0) return@ComposeCanvas
@@ -203,20 +316,37 @@ fun GlassClock(
         val p = progress.coerceIn(0f, 1.06f)
         val fade = p.coerceIn(0f, 1f)
 
-        c.drawColor(Color.BLACK)
+        if (!videoMode) c.drawColor(Color.BLACK)
         // Wallpaper: fades in, slight zoom-out as the clock springs up.
         if (fade > 0.01f) {
             val zoom = settings.zoom * lerp(1.10f, 1.0f, fade)
-            val parX = if (settings.tiltEnabled) -tiltX * settings.tiltSensitivity * w * 0.035f else 0f
+            val depthOn = settings.depthEnabled && mask != null
+            val parX = if (settings.tiltEnabled)
+                (if (depthOn) DepthLogic.backgroundShift(tiltX, w, settings.tiltSensitivity)
+                 else -tiltX * settings.tiltSensitivity * w * 0.035f) else 0f
             val parY = if (settings.tiltEnabled) tiltY * settings.tiltSensitivity * h * 0.022f else 0f
-            // Slight extra zoom so parallax never reveals an edge.
-            drawCover(c, wallpaper, w, h, zoom * 1.09f,
-                settings.wallpaperOffsetX * w + parX, settings.wallpaperOffsetY * h + parY,
-                paints.bitmapPaint.apply { alpha = (255 * fade).toInt(); colorFilter = null })
-            if (settings.dynamicEffect != 0) {
+            val baseDx = settings.wallpaperOffsetX * w + parX
+            val baseDy = settings.wallpaperOffsetY * h + parY
+            paints.bitmapPaint.alpha = (255 * fade).toInt()
+            paints.bitmapPaint.colorFilter =
+                paints.filterFilter(settings.filterIndex, settings.filterIntensity)
+            if (!videoMode) {
+                val flipping = flipNext != null && flipProgress > 0.001f && flipProgress < 0.999f
+                if (settings.dynamicEffect == LuminaSettings.EFFECT_WIGGLE && !flipping) {
+                    // TRUE Wiggle: the photo itself deforms through the mesh.
+                    drawWiggleWallpaper(c, mesh, wallpaper, w, h, zoom * 1.12f, baseDx, baseDy,
+                        paints.bitmapPaint, wiggleX, wiggleY, settings.wiggleStrength, weights)
+                } else if (flipping && flipNext != null) {
+                    drawFlipTransition(c, wallpaper, flipNext, w, h, zoom * 1.09f, baseDx, baseDy,
+                        paints.bitmapPaint, flipProgress, flipDirection, settings.flipTransition)
+                } else {
+                    drawCover(c, wallpaper, w, h, zoom * 1.09f, baseDx, baseDy, paints.bitmapPaint)
+                }
+            }
+            if (settings.dynamicEffect != 0 &&
+                settings.dynamicEffect != LuminaSettings.EFFECT_WIGGLE) {
                 drawDynamicEffect(c, paints, settings, wallpaper, blurred, w, h, fade,
-                    tiltX, tiltY, impulse, phase, mask,
-                    settings.wallpaperOffsetX * w + parX, settings.wallpaperOffsetY * h + parY, zoom * 1.09f)
+                    tiltX, tiltY, impulse, phase, mask, baseDx, baseDy, zoom * 1.09f)
             }
             paints.dimPaint.color = Color.argb((settings.dim * fade * 255).toInt(), 0, 0, 0)
             c.drawRect(0f, 0f, w, h, paints.dimPaint)
@@ -258,7 +388,8 @@ fun GlassClock(
             // Refracted frosted wallpaper inside digits (offset = lens shift).
             val zoom = settings.zoom * lerp(1.10f, 1.0f, fade)
             paints.glassBitmapPaint.alpha = (255 * fade).toInt()
-            paints.glassBitmapPaint.colorFilter = paints.brightFilter(settings.glassBrightness)
+            paints.glassBitmapPaint.colorFilter = paints.combinedFilter(
+                settings.glassBrightness, settings.filterIndex, settings.filterIntensity)
             drawCover(c, blurred, w, h, zoom * 1.09f,
                 settings.wallpaperOffsetX * w + w * 0.012f +
                     (if (settings.tiltEnabled) tiltX * settings.tiltSensitivity * settings.refraction * w * 0.02f else 0f),
@@ -302,18 +433,38 @@ fun GlassClock(
             paints.strokePaint.strokeWidth = max(1f, textSize * 0.008f)
             c.save(); c.translate(0f, textSize * 0.012f); c.drawPath(paints.path, paints.strokePaint); c.restore()
         }
-        // Plain white AOD digits fade out as glass takes over.
+        // Plain AOD digits fade out as glass takes over (style per setting).
         if (fade < 0.98f) {
-            paint.style = Paint.Style.FILL
-            paint.color = Color.argb(((1f - fade) * 255).toInt(), 255, 255, 255)
-            drawCondensedText(c, timeText, x, baseline, paint)
+            val tint = LuminaSettings.TINTS[settings.tintIndex]
+            val aodColor = if (Color.alpha(tint) > 0) tint else Color.WHITE
+            val a = ((1f - fade) * 255).toInt()
+            if (settings.aodStyle == 1) {
+                // Big outline clock: huge hollow digits on black.
+                val bigPaint = paints.textPaint
+                val saveSize = bigPaint.textSize
+                bigPaint.textSize = 100f
+                val m2 = bigPaint.measureText(timeText) * 0.84f
+                bigPaint.textSize = 100f * (w * 0.97f * settings.clockSize) / max(1f, m2)
+                bigPaint.style = Paint.Style.STROKE
+                bigPaint.strokeWidth = max(1.5f, bigPaint.textSize * 0.014f)
+                bigPaint.color = Color.argb(a, Color.red(aodColor), Color.green(aodColor), Color.blue(aodColor))
+                drawCondensedText(c, timeText, w / 2f, h * 0.36f, bigPaint)
+                bigPaint.style = Paint.Style.FILL
+                bigPaint.textSize = saveSize
+            } else {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(a, Color.red(aodColor), Color.green(aodColor), Color.blue(aodColor))
+                drawCondensedText(c, timeText, x, baseline, paint)
+            }
         }
 
         // Date: below the small AOD clock, above the huge glass clock.
         if (settings.showDate && dateText != null) {
             val dp = paints.datePaint
             dp.textSize = lerp(w * 0.038f, w * 0.042f, fade)
-            val dy = lerp(baseline + textHeight * 0.62f, baseline - textHeight - h * 0.028f, fade)
+            val dy = if (settings.aodStyle == 2 && fade < 0.5f)
+                baseline + textHeight * 0.85f
+                else lerp(baseline + textHeight * 0.62f, baseline - textHeight - h * 0.028f, fade)
             dp.color = Color.argb((lerp(200f, 245f, fade)).toInt(), 255, 255, 255)
             dp.setShadowLayer(w * 0.01f, 0f, 2f, Color.argb((120 * fade).toInt(), 0, 0, 0))
             c.drawText(dateText, x, dy, dp)
@@ -325,7 +476,109 @@ fun GlassClock(
             dp.color = Color.argb(((fade - 0.5f) * 2 * 230).toInt(), 255, 255, 255)
             c.drawText(amPm, x, baseline + h * 0.045f, dp)
         }
+
+        if (fade > 0.05f) {
+            // Depth: brushed subject layer in FRONT of the clock, shifting
+            // faster than the background -> clock sits behind the subject.
+            if (settings.depthEnabled && mask != null && !videoMode) {
+                val zoom = settings.zoom * lerp(1.10f, 1.0f, fade)
+                val fgX = if (settings.tiltEnabled)
+                    DepthLogic.foregroundShift(tiltX, w, settings.tiltSensitivity) else 0f
+                val fgY = if (settings.tiltEnabled)
+                    tiltY * settings.tiltSensitivity * h * 0.035f else 0f
+                val layerPaint = Paint().apply {
+                    maskFilter = android.graphics.BlurMaskFilter(
+                        max(2f, w * 0.008f), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                }
+                val layer = c.saveLayer(0f, 0f, w, h, layerPaint)
+                paints.bitmapPaint.alpha = (255 * fade).toInt()
+                paints.bitmapPaint.colorFilter =
+                    paints.filterFilter(settings.filterIndex, settings.filterIntensity)
+                drawCover(c, wallpaper, w, h, zoom * 1.09f,
+                    settings.wallpaperOffsetX * w + fgX, settings.wallpaperOffsetY * h + fgY,
+                    paints.bitmapPaint)
+                paints.maskPaint.xfermode =
+                    android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+                c.drawBitmap(mask, null, RectF(0f, 0f, w, h), paints.maskPaint)
+                paints.maskPaint.xfermode = null
+                c.restoreToCount(layer)
+            }
+            // Custom text
+            if (settings.customText.isNotBlank()) {
+                val tp = paints.customTextPaint(settings.textStyle)
+                tp.textSize = w * (0.035f + settings.textSize * 0.075f)
+                val col = LuminaSettings.TEXT_COLORS[settings.textColorIndex]
+                tp.color = Color.argb((245 * fade).toInt(), Color.red(col), Color.green(col), Color.blue(col))
+                tp.setShadowLayer(w * 0.012f, 0f, 2f, Color.argb((140 * fade).toInt(), 0, 0, 0))
+                c.drawText(settings.customText, settings.textX * w, settings.textY * h, tp)
+                tp.clearShadowLayer()
+            }
+            // Stickers (wiggle slightly with the jelly when Wiggle is on)
+            val stickerWiggle = if (settings.dynamicEffect == LuminaSettings.EFFECT_WIGGLE)
+                wiggleX * w * 0.012f else 0f
+            stickers.forEach { st ->
+                drawSticker(c, paints, st, w, h, fade, stickerWiggle, wallpaper)
+            }
+            // Pet companion
+            if (settings.petEnabled) {
+                drawPet(c, paints, settings, w, h, fade, phase, tiltX, impulse, charging, hour)
+            }
+        }
     }
+}
+
+/** Flip Cards transition between two photos. */
+internal fun drawFlipTransition(
+    c: Canvas, current: Bitmap, next: Bitmap, w: Float, h: Float,
+    zoom: Float, dx: Float, dy: Float, paint: Paint,
+    progress: Float, direction: Int, transition: Int,
+) {
+    val p = progress.coerceIn(0f, 1f)
+    val baseAlpha = paint.alpha
+    when (transition) {
+        1 -> { // Slide
+            drawCover(c, current, w, h, zoom, dx - direction * p * w, dy, paint)
+            drawCover(c, next, w, h, zoom, dx + direction * (1f - p) * w, dy, paint)
+        }
+        2 -> { // Fade
+            drawCover(c, current, w, h, zoom, dx, dy, paint)
+            paint.alpha = (baseAlpha * p).toInt()
+            drawCover(c, next, w, h, zoom, dx, dy, paint)
+            paint.alpha = baseAlpha
+        }
+        3 -> { // Zoom
+            paint.alpha = (baseAlpha * (1f - p)).toInt()
+            drawCover(c, current, w, h, zoom * (1f + p * 0.25f), dx, dy, paint)
+            paint.alpha = (baseAlpha * p).toInt()
+            drawCover(c, next, w, h, zoom * (1.25f - p * 0.25f), dx, dy, paint)
+            paint.alpha = baseAlpha
+        }
+        else -> { // Flip 3D: squash around vertical centre axis
+            val firstHalf = p < 0.5f
+            val t = if (firstHalf) p * 2f else (p - 0.5f) * 2f
+            val squash = if (firstHalf) 1f - t else t
+            val bmp = if (firstHalf) current else next
+            val save = c.save()
+            c.translate(w / 2f, 0f)
+            c.scale(max(0.02f, squash), 1f)
+            c.translate(-w / 2f, 0f)
+            drawCover(c, bmp, w, h, zoom, dx, dy, paint)
+            c.restoreToCount(save)
+            // Edge shading sells the 3D turn.
+            val shade = (1f - squash) * 130f
+            paintsShade(c, w, h, shade, direction, firstHalf)
+        }
+    }
+}
+
+private fun paintsShade(c: Canvas, w: Float, h: Float, alpha: Float, direction: Int, firstHalf: Boolean) {
+    if (alpha < 4f) return
+    val p = Paint()
+    val fromLeft = (direction > 0) == firstHalf
+    p.shader = LinearGradient(if (fromLeft) 0f else w, 0f, if (fromLeft) w else 0f, 0f,
+        intArrayOf(Color.argb(alpha.toInt(), 0, 0, 0), Color.TRANSPARENT),
+        floatArrayOf(0f, 0.7f), Shader.TileMode.CLAMP)
+    c.drawRect(0f, 0f, w, h, p)
 }
 
 private fun drawCondensedText(c: Canvas, text: String, centerX: Float, baseline: Float, paint: Paint) {
@@ -366,6 +619,46 @@ class GlassPaints {
     val maskPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private var filterKey = -1f
     private var filter: ColorMatrixColorFilter? = null
+    private var wallFilterKey = ""
+    private var wallFilter: ColorMatrixColorFilter? = null
+    private var combinedKey = ""
+    private var combined: ColorMatrixColorFilter? = null
+    fun filterFilter(index: Int, intensity: Float): ColorMatrixColorFilter? {
+        if (index == 0 || intensity <= 0.01f) return null
+        val key = "$index:$intensity"
+        if (wallFilter == null || wallFilterKey != key) {
+            wallFilter = ColorMatrixColorFilter(ColorMatrix(FilterLogic.matrix(index, intensity)))
+            wallFilterKey = key
+        }
+        return wallFilter
+    }
+    fun combinedFilter(brightness: Float, index: Int, intensity: Float): ColorMatrixColorFilter {
+        val key = "$brightness:$index:$intensity"
+        if (combined == null || combinedKey != key) {
+            val cm = ColorMatrix(FilterLogic.matrix(index, intensity))
+            val b = 1f + brightness * 0.85f; val lift = brightness * 42f
+            val sat = 1f + brightness * 0.45f
+            val bright = ColorMatrix().apply { setSaturation(sat) }
+            val bm = ColorMatrix(floatArrayOf(
+                b, 0f, 0f, 0f, lift, 0f, b, 0f, 0f, lift, 0f, 0f, b, 0f, lift, 0f, 0f, 0f, 1f, 0f))
+            bm.preConcat(bright); bm.preConcat(cm)
+            combined = ColorMatrixColorFilter(bm); combinedKey = key
+        }
+        return combined!!
+    }
+    private val textPaints = arrayOfNulls<Paint>(4)
+    fun customTextPaint(style: Int): Paint {
+        val i = style.coerceIn(0, 3)
+        return textPaints[i] ?: Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = when (i) {
+                1 -> Typeface.create("serif", Typeface.BOLD)
+                2 -> Typeface.create("monospace", Typeface.BOLD)
+                3 -> Typeface.create("sans-serif-condensed", Typeface.BOLD)
+                else -> Typeface.create("sans-serif", Typeface.BOLD)
+            }
+            textAlign = Paint.Align.CENTER
+        }.also { textPaints[i] = it }
+    }
     fun brightFilter(brightness: Float): ColorMatrixColorFilter {
         if (filter == null || filterKey != brightness) {
             val b = 1f + brightness * 0.85f

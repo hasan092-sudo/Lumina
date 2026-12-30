@@ -95,6 +95,8 @@ internal fun drawDynamicEffect(
                 c.drawPath(paints.path, paints.strokePaint)
             }
         }
+        5 -> drawGlint(c, paints, settings, w, h, fade, tiltX, tiltY, phase)
+        6 -> drawGlow(c, paints, settings, w, h, fade, phase, impulse)
         3 -> { // Liquid Glass blobs
             val blobs = arrayOf(
                 floatArrayOf(0.28f, 0.58f, 0.30f), floatArrayOf(0.78f, 0.36f, 0.24f),
@@ -132,4 +134,155 @@ internal fun drawDynamicEffect(
         paints.maskPaint.xfermode = null
         c.restoreToCount(layer)
     }
+}
+
+/**
+ * Wiggle: the wallpaper photo itself deforms through a mesh (jelly/bubble),
+ * driven by the WiggleSim spring. [weights] are per-vertex effect-area
+ * weights (1 = full jelly, feathered to 0 outside the brushed area; null =
+ * full screen). Vertices are reused buffers — no per-frame allocation.
+ */
+internal class WiggleMesh(val cols: Int = 20, val rows: Int = 34) {
+    val verts = FloatArray((cols + 1) * (rows + 1) * 2)
+}
+
+internal fun drawWiggleWallpaper(
+    c: Canvas, mesh: WiggleMesh, bmp: Bitmap, w: Float, h: Float,
+    zoom: Float, dx: Float, dy: Float, paint: Paint,
+    wiggleX: Float, wiggleY: Float, strength: Float, weights: FloatArray?,
+) {
+    val scale = max(w / bmp.width, h / bmp.height) * zoom
+    val dw = bmp.width * scale; val dh = bmp.height * scale
+    val left = (w - dw) / 2f + dx; val top = (h - dh) / 2f + dy
+    val maxDisp = WiggleSim.maxDisplacementPx(w, strength)
+    val mag = kotlin.math.sqrt(wiggleX * wiggleX + wiggleY * wiggleY)
+    // Bubble centre drifts with the throw direction.
+    val bcx = 0.5f + wiggleX * 0.18f; val bcy = 0.48f + wiggleY * 0.14f
+    var i = 0
+    for (row in 0..mesh.rows) {
+        val v = row.toFloat() / mesh.rows
+        for (col in 0..mesh.cols) {
+            val u = col.toFloat() / mesh.cols
+            val weight = (weights?.get(row * (mesh.cols + 1) + col) ?: 1f) *
+                WiggleSim.envelope(u, v)
+            // Directional jelly shear, stronger mid-height, phase-shifted by row
+            // so the photo ripples instead of translating rigidly.
+            val shear = 0.72f + 0.28f * sin(v * 3.14159f + wiggleX * 1.6f)
+            var ox = wiggleX * maxDisp * weight * shear
+            var oy = wiggleY * maxDisp * 0.8f * weight * (0.72f + 0.28f * cos(u * 3.14159f))
+            // Bubble bulge: push vertices away from the bubble centre.
+            val du = u - bcx; val dv = (v - bcy) * 0.62f
+            val dist2 = du * du + dv * dv
+            val bulge = mag * maxDisp * 0.55f * weight *
+                kotlin.math.exp(-dist2 / 0.055f)
+            val len = kotlin.math.sqrt(dist2) + 0.0001f
+            ox += du / len * bulge
+            oy += dv / len * bulge * 0.8f
+            // Squash-and-stretch around the centre (jelly volume feel).
+            val squashX = 1f - wiggleY * 0.045f * weight
+            val squashY = 1f + wiggleY * 0.03f * weight - kotlin.math.abs(wiggleX) * 0.02f * weight
+            val x = left + dw * (0.5f + (u - 0.5f) * squashX) + ox
+            val y = top + dh * (0.5f + (v - 0.5f) * squashY) + oy
+            mesh.verts[i++] = x; mesh.verts[i++] = y
+        }
+    }
+    c.drawBitmapMesh(bmp, mesh.cols, mesh.rows, mesh.verts, 0, null, 0, paint)
+}
+
+/** Per-vertex mask weights with feathered edges (blurred grid). */
+internal fun maskWeights(mask: Bitmap, cols: Int, rows: Int): FloatArray {
+    val px = IntArray(mask.width * mask.height)
+    mask.getPixels(px, 0, mask.width, 0, 0, mask.width, mask.height)
+    var weights = FloatArray((cols + 1) * (rows + 1))
+    for (row in 0..rows) for (col in 0..cols) {
+        val mx = (col.toFloat() / cols * (mask.width - 1)).toInt()
+        val my = (row.toFloat() / rows * (mask.height - 1)).toInt()
+        weights[row * (cols + 1) + col] = (px[my * mask.width + mx] ushr 24) / 255f
+    }
+    // Two box-blur passes over the grid = feathered falloff, no hard seams.
+    repeat(2) {
+        val src = weights; val dst = FloatArray(src.size)
+        for (row in 0..rows) for (col in 0..cols) {
+            var sum = 0f; var n = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                val xx = col + dx; val yy = row + dy
+                if (xx in 0..cols && yy in 0..rows) { sum += src[yy * (cols + 1) + xx]; n++ }
+            }
+            dst[row * (cols + 1) + col] = sum / n
+        }
+        weights = dst
+    }
+    return weights
+}
+
+/** Glint: holographic iridescent sheen + sparkle that follow tilt angle. */
+internal fun drawGlint(
+    c: Canvas, paints: GlassPaints, settings: LuminaSettings,
+    w: Float, h: Float, fade: Float, tiltX: Float, tiltY: Float, phase: Float,
+) {
+    val centre = GlintLogic.sheenCentre(tiltX, tiltY)
+    val strength = GlintLogic.sheenStrength(tiltX, tiltY, settings.glintIntensity)
+    val cx = centre * w
+    val band = w * 0.55f
+    val a = (150 * fade * strength).toInt().coerceIn(0, 255)
+    paints.fillPaint.shader = LinearGradient(cx - band, h * 0.15f, cx + band, h * 0.85f,
+        intArrayOf(Color.TRANSPARENT,
+            Color.argb(a / 3, 125, 211, 252), Color.argb(a, 255, 255, 255),
+            Color.argb(a / 2, 249, 168, 212), Color.argb(a / 3, 167, 243, 208),
+            Color.TRANSPARENT),
+        floatArrayOf(0f, 0.32f, 0.5f, 0.66f, 0.8f, 1f), Shader.TileMode.CLAMP)
+    c.drawRect(0f, 0f, w, h, paints.fillPaint)
+    paints.fillPaint.shader = null
+    // Deterministic sparkles whose brightness follows the sheen position.
+    for (i in 0 until 46) {
+        val fx = ((i * 2654435761L) % 1000) / 1000f
+        val fy = ((i * 40503L + 7717) % 1000) / 1000f
+        val near = 1f - kotlin.math.abs(fx - centre).coerceIn(0f, 1f)
+        val twinkle = 0.55f + 0.45f * sin(phase * 2.4f + i * 1.71f)
+        val alpha = (200 * fade * strength * near * near * twinkle).toInt().coerceIn(0, 255)
+        if (alpha < 6) continue
+        paints.dotPaint.color = Color.argb(alpha, 255, 255, 255)
+        val r = w * (0.0022f + (i % 4) * 0.0011f)
+        c.drawCircle(fx * w, fy * h, r, paints.dotPaint)
+        paints.strokePaint.strokeWidth = max(1f, r * 0.55f)
+        paints.strokePaint.color = Color.argb(alpha / 2, 255, 255, 255)
+        c.drawLine(fx * w - r * 3.2f, fy * h, fx * w + r * 3.2f, fy * h, paints.strokePaint)
+        c.drawLine(fx * w, fy * h - r * 3.2f, fx * w, fy * h + r * 3.2f, paints.strokePaint)
+    }
+}
+
+/** Glowing: slow breathing light + drifting soft shadows over the wallpaper. */
+internal fun drawGlow(
+    c: Canvas, paints: GlassPaints, settings: LuminaSettings,
+    w: Float, h: Float, fade: Float, phase: Float, impulse: Float,
+) {
+    val speed = 0.25f + settings.glowSpeed * 1.15f
+    val breath = 0.5f + 0.5f * sin(phase * speed * 1.9f)
+    val strength = settings.glowIntensity * (0.55f + 0.45f * breath) * (1f + impulse * 0.5f)
+    val glows = arrayOf(
+        floatArrayOf(0.28f, 0.34f, 0.62f, 255f, 214f, 165f),
+        floatArrayOf(0.76f, 0.58f, 0.55f, 249f, 168f, 212f),
+        floatArrayOf(0.5f, 0.86f, 0.6f, 167f, 243f, 208f),
+    )
+    glows.forEachIndexed { i, g ->
+        val drift = sin(phase * speed * 0.6f + i * 2.1f) * 0.035f
+        val cx = w * (g[0] + drift); val cy = h * (g[1] + cos(phase * speed * 0.5f + i) * 0.02f)
+        val r = w * g[2] * (0.92f + 0.14f * breath)
+        val a = (105 * fade * strength).toInt().coerceIn(0, 255)
+        paints.fillPaint.shader = RadialGradient(cx, cy, r,
+            intArrayOf(Color.argb(a, g[3].toInt(), g[4].toInt(), g[5].toInt()), Color.TRANSPARENT),
+            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, r, paints.fillPaint)
+    }
+    paints.fillPaint.shader = null
+    // Drifting soft shadow bands (light-and-shadow breathing).
+    for (i in 0..1) {
+        val y = h * (0.3f + i * 0.42f + sin(phase * speed * 0.45f + i * 2.6f) * 0.05f)
+        val a = (52 * fade * settings.glowIntensity * (1f - breath * 0.6f)).toInt().coerceIn(0, 255)
+        paints.fillPaint.shader = LinearGradient(0f, y - h * 0.16f, 0f, y + h * 0.16f,
+            intArrayOf(Color.TRANSPARENT, Color.argb(a, 0, 0, 0), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        c.drawRect(0f, y - h * 0.16f, w, y + h * 0.16f, paints.fillPaint)
+    }
+    paints.fillPaint.shader = null
 }

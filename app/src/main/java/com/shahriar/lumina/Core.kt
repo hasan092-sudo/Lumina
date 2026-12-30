@@ -32,8 +32,29 @@ data class LuminaSettings(
     val tiltEnabled: Boolean = true,
     val tiltSensitivity: Float = 1f,      // 0.3..2
     val refraction: Float = 0.6f,         // 0..1 dynamic-effect refraction
-    val dynamicEffect: Int = 1,           // 0 None, 1 Water Drop, 2 Waves, 3 Liquid Glass
+    val dynamicEffect: Int = 4,           // 0 None,1 Water Drop,2 Waves,3 Liquid Glass,4 Wiggle,5 Glint,6 Glowing
     val effectArea: Int = 0,              // 0 Full screen, 1 Custom brush mask
+    val wiggleStrength: Float = 0.75f,    // 0..1 jelly deformation amount (obvious by default)
+    val wiggleBounciness: Float = 0.7f,   // 0..1, higher = more wobbles before settling
+    val glintIntensity: Float = 0.7f,     // 0..1 holographic sheen strength
+    val glowSpeed: Float = 0.5f,          // 0..1 breathing speed
+    val glowIntensity: Float = 0.7f,      // 0..1 breathing light strength
+    val depthEnabled: Boolean = false,    // clock behind brushed subject
+    val filterIndex: Int = 0,             // 0 None..7 Vivid (see FILTER_NAMES)
+    val filterIntensity: Float = 0.8f,    // 0..1
+    val wallpaperSource: Int = 0,         // 0 Photo/built-in, 1 Flip Cards, 2 Video
+    val flipTransition: Int = 0,          // 0 Flip 3D, 1 Slide, 2 Fade, 3 Zoom
+    val flipCount: Int = 0,               // stored flip photos 0..4
+    val stickerData: String = "",         // encoded sticker list (StickerLogic)
+    val petEnabled: Boolean = false,
+    val petType: Int = 0,                 // 0 Cat, 1 Dog, 2 Bunny
+    val petX: Float = 0.78f, val petY: Float = 0.72f,  // 0..1 position
+    val customText: String = "",
+    val textStyle: Int = 0,               // 0 Sans,1 Serif,2 Mono,3 Condensed
+    val textSize: Float = 0.5f,           // 0..1
+    val textColorIndex: Int = 0,
+    val textX: Float = 0.5f, val textY: Float = 0.62f, // 0..1 position
+    val aodStyle: Int = 0,                // 0 Small clock,1 Big outline,2 Clock+date
 ) {
     fun coerced() = copy(
         zoom = zoom.coerceIn(1f, 2f), dim = dim.coerceIn(0f, 0.7f),
@@ -47,7 +68,20 @@ data class LuminaSettings(
         wallpaperOffsetY = wallpaperOffsetY.coerceIn(-0.3f, 0.3f),
         tiltSensitivity = tiltSensitivity.coerceIn(0.3f, 2f),
         refraction = refraction.coerceIn(0f, 1f),
-        dynamicEffect = dynamicEffect.coerceIn(0, 3), effectArea = effectArea.coerceIn(0, 1),
+        dynamicEffect = dynamicEffect.coerceIn(0, 6), effectArea = effectArea.coerceIn(0, 1),
+        wiggleStrength = wiggleStrength.coerceIn(0f, 1f),
+        wiggleBounciness = wiggleBounciness.coerceIn(0f, 1f),
+        glintIntensity = glintIntensity.coerceIn(0f, 1f),
+        glowSpeed = glowSpeed.coerceIn(0f, 1f), glowIntensity = glowIntensity.coerceIn(0f, 1f),
+        filterIndex = filterIndex.coerceIn(0, FILTER_NAMES.lastIndex),
+        filterIntensity = filterIntensity.coerceIn(0f, 1f),
+        wallpaperSource = wallpaperSource.coerceIn(0, 2),
+        flipTransition = flipTransition.coerceIn(0, 3), flipCount = flipCount.coerceIn(0, 4),
+        petType = petType.coerceIn(0, 2), petX = petX.coerceIn(0.05f, 0.95f), petY = petY.coerceIn(0.05f, 0.95f),
+        customText = customText.take(40), textStyle = textStyle.coerceIn(0, 3),
+        textSize = textSize.coerceIn(0f, 1f), textColorIndex = textColorIndex.coerceIn(0, TEXT_COLORS.lastIndex),
+        textX = textX.coerceIn(0.05f, 0.95f), textY = textY.coerceIn(0.05f, 0.95f),
+        aodStyle = aodStyle.coerceIn(0, 2),
     )
     companion object {
         /** Tint colours (ARGB) offered in Customize. Index 0 = clear glass. */
@@ -56,7 +90,13 @@ data class LuminaSettings(
             0xFFF9A8D4.toInt(), 0xFFFDE68A.toInt(), 0xFF6EE7B7.toInt(),
         )
         val TINT_NAMES = listOf("Clear", "Sky", "Violet", "Rose", "Amber", "Mint")
-        val EFFECT_NAMES = listOf("None", "Water Drop", "Waves", "Liquid Glass")
+        val EFFECT_NAMES = listOf("None", "Water Drop", "Waves", "Liquid Glass", "Wiggle", "Glint", "Glowing")
+        val FILTER_NAMES = listOf("None", "Film", "Colorful", "Mono", "Warm", "Cool", "Vintage", "Vivid")
+        val FLIP_NAMES = listOf("Flip 3D", "Slide", "Fade", "Zoom")
+        val TEXT_COLORS = listOf(0xFFFFFFFF.toInt(), 0xFF22D3EE.toInt(), 0xFFF9A8D4.toInt(),
+            0xFFFDE68A.toInt(), 0xFF6EE7B7.toInt(), 0xFF111111.toInt())
+        val AOD_NAMES = listOf("Small clock", "Big outline clock", "Clock + date")
+        const val EFFECT_WIGGLE = 4; const val EFFECT_GLINT = 5; const val EFFECT_GLOWING = 6
     }
 }
 
@@ -64,7 +104,15 @@ class SettingsStore(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("lumina", Context.MODE_PRIVATE)
 
-    fun load(): LuminaSettings = LuminaSettings(
+    fun load(): LuminaSettings {
+        // v1.1 migration: Wiggle is the headline effect. New installs default
+        // to it; upgraders whose saved effect was None get it once (flag so a
+        // later deliberate "None" choice is respected). A chosen effect stays.
+        val migrated = prefs.getBoolean("wiggleMigrated", false)
+        var effect = prefs.getInt("dynamicEffect", LuminaSettings.EFFECT_WIGGLE)
+        if (!migrated && effect == 0) effect = LuminaSettings.EFFECT_WIGGLE
+        if (!migrated) prefs.edit().putBoolean("wiggleMigrated", true).apply()
+        return LuminaSettings(
         enabled = prefs.getBoolean("enabled", false),
         wallpaperId = prefs.getString("wallpaperId", "aurora") ?: "aurora",
         zoom = prefs.getFloat("zoom", 1f), dim = prefs.getFloat("dim", 0.28f),
@@ -84,9 +132,31 @@ class SettingsStore(context: Context) {
         tiltEnabled = prefs.getBoolean("tiltEnabled", true),
         tiltSensitivity = prefs.getFloat("tiltSensitivity", 1f),
         refraction = prefs.getFloat("refraction", 0.6f),
-        dynamicEffect = prefs.getInt("dynamicEffect", 1),
+        dynamicEffect = effect,
         effectArea = prefs.getInt("effectArea", 0),
+        wiggleStrength = prefs.getFloat("wiggleStrength", 0.75f),
+        wiggleBounciness = prefs.getFloat("wiggleBounciness", 0.7f),
+        glintIntensity = prefs.getFloat("glintIntensity", 0.7f),
+        glowSpeed = prefs.getFloat("glowSpeed", 0.5f),
+        glowIntensity = prefs.getFloat("glowIntensity", 0.7f),
+        depthEnabled = prefs.getBoolean("depthEnabled", false),
+        filterIndex = prefs.getInt("filterIndex", 0),
+        filterIntensity = prefs.getFloat("filterIntensity", 0.8f),
+        wallpaperSource = prefs.getInt("wallpaperSource", 0),
+        flipTransition = prefs.getInt("flipTransition", 0),
+        flipCount = prefs.getInt("flipCount", 0),
+        stickerData = prefs.getString("stickerData", "") ?: "",
+        petEnabled = prefs.getBoolean("petEnabled", false),
+        petType = prefs.getInt("petType", 0),
+        petX = prefs.getFloat("petX", 0.78f), petY = prefs.getFloat("petY", 0.72f),
+        customText = prefs.getString("customText", "") ?: "",
+        textStyle = prefs.getInt("textStyle", 0),
+        textSize = prefs.getFloat("textSize", 0.5f),
+        textColorIndex = prefs.getInt("textColorIndex", 0),
+        textX = prefs.getFloat("textX", 0.5f), textY = prefs.getFloat("textY", 0.62f),
+        aodStyle = prefs.getInt("aodStyle", 0),
     ).coerced()
+    }
 
     fun save(s: LuminaSettings) {
         val c = s.coerced()
@@ -103,7 +173,22 @@ class SettingsStore(context: Context) {
             .putFloat("wpOffX", c.wallpaperOffsetX).putFloat("wpOffY", c.wallpaperOffsetY)
             .putBoolean("tiltEnabled", c.tiltEnabled).putFloat("tiltSensitivity", c.tiltSensitivity)
             .putFloat("refraction", c.refraction).putInt("dynamicEffect", c.dynamicEffect)
-            .putInt("effectArea", c.effectArea).apply()
+            .putInt("effectArea", c.effectArea)
+            .putFloat("wiggleStrength", c.wiggleStrength).putFloat("wiggleBounciness", c.wiggleBounciness)
+            .putFloat("glintIntensity", c.glintIntensity)
+            .putFloat("glowSpeed", c.glowSpeed).putFloat("glowIntensity", c.glowIntensity)
+            .putBoolean("depthEnabled", c.depthEnabled)
+            .putInt("filterIndex", c.filterIndex).putFloat("filterIntensity", c.filterIntensity)
+            .putInt("wallpaperSource", c.wallpaperSource)
+            .putInt("flipTransition", c.flipTransition).putInt("flipCount", c.flipCount)
+            .putString("stickerData", c.stickerData)
+            .putBoolean("petEnabled", c.petEnabled).putInt("petType", c.petType)
+            .putFloat("petX", c.petX).putFloat("petY", c.petY)
+            .putString("customText", c.customText).putInt("textStyle", c.textStyle)
+            .putFloat("textSize", c.textSize).putInt("textColorIndex", c.textColorIndex)
+            .putFloat("textX", c.textX).putFloat("textY", c.textY)
+            .putInt("aodStyle", c.aodStyle)
+            .putBoolean("wiggleMigrated", true).apply()
     }
 }
 
@@ -177,6 +262,12 @@ class TiltMath(private val smoothing: Float = 0.12f) {
     var impulse = 0f; private set // 0..~1.5 shake energy, decays
     private var impulseVelocity = 0f
     private var lastMagnitude = 9.81f
+    /** Last shake direction (unit-ish, screen axes) + strength, for Wiggle. */
+    var shakeDirX = 0f; private set
+    var shakeDirY = 0f; private set
+    var shakeStrength = 0f; private set
+    private var lastAx = 0f; private var lastAy = 9.81f; private var lastAz = 0f
+    private var shakeCooldown = 0f
 
     fun onAccelerometer(ax: Float, ay: Float, az: Float) {
         val targetX = (ax / 9.81f).coerceIn(-1f, 1f)
@@ -190,15 +281,38 @@ class TiltMath(private val smoothing: Float = 0.12f) {
         val shake = ((kotlin.math.abs(magnitude - 9.81f) - 2.2f) / 9f).coerceIn(0f, 1f)
         if (shake > 0f || jerk > 6f) {
             impulseVelocity += max(shake, (jerk - 6f) / 18f) * 3.2f
+            // Direction the phone was thrown: acceleration delta in screen axes.
+            val dx = ax - lastAx; val dy = -(ay - lastAy)
+            val len = kotlin.math.sqrt(dx * dx + dy * dy)
+            if (len > 1.5f && shakeCooldown <= 0f) {
+                shakeDirX = dx / len; shakeDirY = dy / len
+                shakeStrength = max(shake, (jerk - 6f) / 18f).coerceIn(0.25f, 1f)
+                shakeCooldown = 0.12f
+            }
         }
+        lastAx = ax; lastAy = ay; lastAz = az
     }
+    /** Consume a pending directional shake (returns strength, 0 if none). */
+    fun consumeShake(): Float { val v = shakeStrength; shakeStrength = 0f; return v }
+
     fun onGyroscope(rx: Float, ry: Float, rz: Float) {
         val spin = kotlin.math.sqrt(rx * rx + ry * ry + rz * rz)
-        if (spin > 2.6f) impulseVelocity += (spin - 2.6f) * 0.55f
+        if (spin > 2.6f) {
+            impulseVelocity += (spin - 2.6f) * 0.55f
+            if (shakeCooldown <= 0f && shakeStrength == 0f) {
+                // Rotation about Y = sideways flick; about X = up/down flick.
+                if (kotlin.math.abs(ry) >= kotlin.math.abs(rx)) {
+                    shakeDirX = if (ry > 0) 1f else -1f; shakeDirY = 0f
+                } else { shakeDirX = 0f; shakeDirY = if (rx > 0) 1f else -1f }
+                shakeStrength = ((spin - 2.6f) / 4f).coerceIn(0.3f, 1f)
+                shakeCooldown = 0.12f
+            }
+        }
     }
     /** Advance the impulse spring. dtSeconds ~ frame time. */
     fun step(dtSeconds: Float) {
         val dt = dtSeconds.coerceIn(0.001f, 0.05f)
+        if (shakeCooldown > 0f) shakeCooldown -= dt
         val stiffness = 42f; val damping = 7.5f
         val accel = -stiffness * impulse - damping * impulseVelocity
         impulseVelocity += accel * dt
@@ -239,5 +353,217 @@ object MaskLogic {
             total++; i += 7
         }
         return painted.toFloat() / total
+    }
+}
+
+/**
+ * Wiggle jelly simulation (pure, unit-tested). A 2D under-damped spring:
+ * shake/tilt/touch injects velocity or a pull target; the wallpaper mesh
+ * vertices follow [posX]/[posY] (roughly -1..1) weighted by the effect-area
+ * mask, overshooting 2-4 times before settling to exactly zero.
+ */
+class WiggleSim {
+    var posX = 0f; private set
+    var posY = 0f; private set
+    var velX = 0f; private set
+    var velY = 0f; private set
+    var pullX = 0f; private set   // touch-drag target while held
+    var pullY = 0f; private set
+    var pulling = false; private set
+    val active: Boolean get() = pulling ||
+        kotlin.math.abs(posX) > 0.0015f || kotlin.math.abs(posY) > 0.0015f ||
+        kotlin.math.abs(velX) > 0.01f || kotlin.math.abs(velY) > 0.01f
+
+    /** Throw the jelly: direction follows the shake, strength 0..1. */
+    fun impulse(dirX: Float, dirY: Float, strength: Float) {
+        val s = strength.coerceIn(0f, 1.2f)
+        velX += dirX * s * 7.5f
+        velY += dirY * s * 7.5f
+    }
+    /** Synthetic impulse for the editor "Test wiggle" button. */
+    fun testImpulse() = impulse(0.85f, -0.55f, 0.9f)
+    fun setPull(x: Float, y: Float) {
+        pulling = true
+        pullX = x.coerceIn(-1f, 1f); pullY = y.coerceIn(-1f, 1f)
+    }
+    fun releasePull() { pulling = false; pullX = 0f; pullY = 0f }
+
+    /**
+     * Advance. [bounciness] 0..1 maps to damping ratio 0.42..0.07: at the
+     * 0.7 default the jelly visibly wobbles ~3 times. [tiltBendX/Y] is the
+     * gentle continuous bend while the phone is held tilted.
+     */
+    fun step(dtSeconds: Float, bounciness: Float, tiltBendX: Float = 0f, tiltBendY: Float = 0f) {
+        val dt = dtSeconds.coerceIn(0.001f, 0.033f)
+        val omega = 11f                       // ~1.75 Hz wobble, jelly-like
+        val zeta = 0.42f - bounciness.coerceIn(0f, 1f) * 0.35f
+        val targetX = if (pulling) pullX else tiltBendX.coerceIn(-0.35f, 0.35f)
+        val targetY = if (pulling) pullY else tiltBendY.coerceIn(-0.35f, 0.35f)
+        // Sub-step for stability at low frame rates.
+        val steps = 2; val h = dt / steps
+        repeat(steps) {
+            val ax = -omega * omega * (posX - targetX) - 2f * zeta * omega * velX
+            val ay = -omega * omega * (posY - targetY) - 2f * zeta * omega * velY
+            velX += ax * h; velY += ay * h
+            posX += velX * h; posY += velY * h
+        }
+        posX = posX.coerceIn(-1.3f, 1.3f); posY = posY.coerceIn(-1.3f, 1.3f)
+        if (!pulling && tiltBendX == 0f && tiltBendY == 0f && !active) {
+            posX = 0f; posY = 0f; velX = 0f; velY = 0f
+        }
+    }
+    /** Peak pixel displacement for a surface width at a strength setting. */
+    companion object {
+        fun maxDisplacementPx(widthPx: Float, strength: Float) =
+            widthPx * (0.012f + strength.coerceIn(0f, 1f) * 0.075f)
+        /** Spatial envelope: edges stay anchored so no gaps open at borders. */
+        fun envelope(u: Float, v: Float): Float {
+            val ex = kotlin.math.sin(Math.PI.toFloat() * u.coerceIn(0f, 1f))
+            val ey = kotlin.math.sin(Math.PI.toFloat() * v.coerceIn(0f, 1f))
+            return kotlin.math.sqrt(max(0f, ex)) * (0.35f + 0.65f * kotlin.math.sqrt(max(0f, ey)))
+        }
+    }
+}
+
+/** Wallpaper colour filters as 4x5 colour matrices (pure, unit-tested). */
+object FilterLogic {
+    private fun sat(s: Float): FloatArray {
+        val r = 0.213f; val g = 0.715f; val b = 0.072f
+        return floatArrayOf(
+            r + (1 - r) * s, g - g * s, b - b * s, 0f, 0f,
+            r - r * s, g + (1 - g) * s, b - b * s, 0f, 0f,
+            r - r * s, g - g * s, b + (1 - b) * s, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f)
+    }
+    private fun target(index: Int): FloatArray = when (index) {
+        1 -> floatArrayOf( // Film: lifted blacks, gentle fade, warm highlights
+            0.92f, 0.06f, 0.02f, 0f, 14f, 0.03f, 0.90f, 0.04f, 0f, 12f,
+            0.02f, 0.05f, 0.88f, 0f, 8f, 0f, 0f, 0f, 1f, 0f)
+        2 -> sat(1.65f)                                     // Colorful
+        3 -> sat(0f)                                        // Mono
+        4 -> floatArrayOf(1.12f, 0f, 0f, 0f, 10f, 0f, 1.02f, 0f, 0f, 4f,
+            0f, 0f, 0.82f, 0f, -6f, 0f, 0f, 0f, 1f, 0f)    // Warm
+        5 -> floatArrayOf(0.84f, 0f, 0f, 0f, -6f, 0f, 1.0f, 0f, 0f, 2f,
+            0f, 0f, 1.16f, 0f, 12f, 0f, 0f, 0f, 1f, 0f)    // Cool
+        6 -> floatArrayOf( // Vintage sepia fade
+            0.55f, 0.35f, 0.12f, 0f, 18f, 0.38f, 0.48f, 0.10f, 0f, 14f,
+            0.28f, 0.30f, 0.32f, 0f, 6f, 0f, 0f, 0f, 1f, 0f)
+        7 -> floatArrayOf( // Vivid: saturation + contrast
+            1.28f, -0.10f, -0.06f, 0f, -14f, -0.08f, 1.24f, -0.05f, 0f, -12f,
+            -0.05f, -0.10f, 1.30f, 0f, -14f, 0f, 0f, 0f, 1f, 0f)
+        else -> floatArrayOf(1f,0f,0f,0f,0f, 0f,1f,0f,0f,0f, 0f,0f,1f,0f,0f, 0f,0f,0f,1f,0f)
+    }
+    /** Identity lerped toward the filter by [intensity] 0..1. */
+    fun matrix(index: Int, intensity: Float): FloatArray {
+        val t = target(index); val k = intensity.coerceIn(0f, 1f)
+        val id = target(0)
+        return FloatArray(20) { id[it] + (t[it] - id[it]) * k }
+    }
+}
+
+/** One sticker on the lock screen. type 0..7 drawn shapes, 8 = photo sticker. */
+data class Sticker(val type: Int, val x: Float, val y: Float, val scale: Float, val rotation: Float)
+
+object StickerLogic {
+    val NAMES = listOf("Star", "Heart", "Flower", "Paw", "Moon", "Sun", "Butterfly", "Crown", "My photo")
+    fun encode(list: List<Sticker>): String = list.joinToString(";") {
+        "%d,%.3f,%.3f,%.3f,%.1f".format(java.util.Locale.US, it.type, it.x, it.y, it.scale, it.rotation)
+    }
+    fun decode(data: String): List<Sticker> {
+        if (data.isBlank()) return emptyList()
+        return data.split(";").mapNotNull { part ->
+            val f = part.split(",")
+            if (f.size != 5) null else runCatching {
+                Sticker(f[0].toInt().coerceIn(0, 8), f[1].toFloat().coerceIn(0f, 1f),
+                    f[2].toFloat().coerceIn(0f, 1f), f[3].toFloat().coerceIn(0.4f, 2.5f),
+                    f[4].toFloat().coerceIn(-180f, 180f))
+            }.getOrNull()
+        }
+    }
+}
+
+/** One-tap combination presets: really set effect+filter+tint+extras. */
+object Presets {
+    data class Preset(val name: String, val blurb: String, val apply: (LuminaSettings) -> LuminaSettings)
+    val ALL = listOf(
+        Preset("Wiggle Pop", "Jelly wallpaper, vivid colour") {
+            it.copy(dynamicEffect = 4, filterIndex = 7, filterIntensity = 0.7f, tintIndex = 1,
+                wiggleStrength = 0.85f, wiggleBounciness = 0.8f, clockSize = 1f)
+        },
+        Preset("Glint Concert", "Holographic sheen on tilt") {
+            it.copy(dynamicEffect = 5, filterIndex = 2, filterIntensity = 0.6f, tintIndex = 2,
+                glintIntensity = 0.9f, dim = 0.35f)
+        },
+        Preset("Flip Memories", "Tilt to flip your photos") {
+            it.copy(wallpaperSource = 1, flipTransition = 0, dynamicEffect = 4,
+                filterIndex = 0, tintIndex = 0)
+        },
+        Preset("Glowing Garden", "Breathing floral light") {
+            it.copy(dynamicEffect = 6, wallpaperSource = 0, wallpaperId = "floral-dawn",
+                filterIndex = 4, filterIntensity = 0.5f, tintIndex = 3,
+                glowSpeed = 0.45f, glowIntensity = 0.85f)
+        },
+        Preset("Depth Portrait", "Clock behind your subject") {
+            it.copy(depthEnabled = true, effectArea = 1, dynamicEffect = 4,
+                filterIndex = 1, filterIntensity = 0.55f, tintIndex = 0)
+        },
+        Preset("Film Classic", "Faded film, quiet glass") {
+            it.copy(dynamicEffect = 0, filterIndex = 1, filterIntensity = 0.9f,
+                tintIndex = 4, glassOpacity = 0.35f, dim = 0.32f)
+        },
+    )
+}
+
+/** Flip Cards tilt logic (pure): threshold crossing flips once, with cooldown. */
+class FlipLogic(val count: Int) {
+    var index = 0; private set
+    private var armed = true
+    private var cooldown = 0f
+    /** Feed tiltX each frame; returns +1/-1 when a flip should start, else 0. */
+    fun onTilt(tiltX: Float, dt: Float, animating: Boolean): Int {
+        if (cooldown > 0f) cooldown -= dt
+        if (count < 2 || animating || cooldown > 0f) return 0
+        if (kotlin.math.abs(tiltX) < 0.22f) { armed = true; return 0 }
+        if (!armed) return 0
+        if (tiltX > 0.55f) { armed = false; cooldown = 0.7f; index = (index + 1) % count; return 1 }
+        if (tiltX < -0.55f) { armed = false; cooldown = 0.7f; index = (index - 1 + count) % count; return -1 }
+        return 0
+    }
+    fun setIndex(i: Int) { if (count > 0) index = ((i % count) + count) % count }
+}
+
+/** Glint sheen mapping (pure): tilt angle -> sheen centre/strength. */
+object GlintLogic {
+    fun sheenCentre(tiltX: Float, tiltY: Float) =
+        (0.5f + tiltX * 0.85f + tiltY * 0.25f).coerceIn(-0.2f, 1.2f)
+    fun sheenStrength(tiltX: Float, tiltY: Float, intensity: Float) =
+        (0.25f + kotlin.math.abs(tiltX) * 0.9f + kotlin.math.abs(tiltY) * 0.4f)
+            .coerceIn(0f, 1.3f) * intensity.coerceIn(0f, 1f)
+}
+
+/** Depth layer offsets (pure): foreground moves more than background. */
+object DepthLogic {
+    fun backgroundShift(tilt: Float, widthPx: Float, sensitivity: Float) =
+        -tilt * sensitivity * widthPx * 0.02f
+    fun foregroundShift(tilt: Float, widthPx: Float, sensitivity: Float) =
+        -tilt * sensitivity * widthPx * 0.055f
+}
+
+/** Video wallpaper state rules (pure, fake-tested). */
+object VideoLogic {
+    fun shouldPlay(source: Int, visible: Boolean, hasVideo: Boolean) =
+        source == 2 && visible && hasVideo
+    /** Mesh deformation cannot run over a video surface — UI must say so. */
+    fun meshEffectsAvailable(source: Int) = source != 2
+}
+
+/** Pet companion state from real clock/battery (pure). */
+object PetLogic {
+    fun isSleepy(hour: Int) = hour >= 23 || hour < 6
+    fun pose(hour: Int, charging: Boolean, impulse: Float): String = when {
+        impulse > 0.35f -> "startled"
+        charging -> "charging"
+        isSleepy(hour) -> "sleepy"
+        else -> "idle"
     }
 }

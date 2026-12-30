@@ -16,26 +16,46 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
 
-/** Live tilt state snapshot for rendering. */
+/** Live tilt + wiggle state snapshot for rendering. */
 class TiltSnapshot {
     var tiltX by mutableFloatStateOf(0f)
     var tiltY by mutableFloatStateOf(0f)
     var impulse by mutableFloatStateOf(0f)
-    var phase by mutableFloatStateOf(0f)   // seconds, drives waves/drops
+    var phase by mutableFloatStateOf(0f)   // seconds, drives waves/drops/glow/pet
     var sensorAvailable by mutableStateOf(false)
+    var wiggleX by mutableFloatStateOf(0f) // jelly spring position, ~-1..1
+    var wiggleY by mutableFloatStateOf(0f)
+    val wiggle = WiggleSim()
+    var bounciness = 0.7f
+    var sensitivity = 1f
+    /** Wakes the frame loop from true idle (no polling, no battery cost). */
+    val wake = kotlinx.coroutines.channels.Channel<Unit>(
+        kotlinx.coroutines.channels.Channel.CONFLATED)
+    /** Editor "Test wiggle": real synthetic impulse into the same spring. */
+    fun testWiggle() { wiggle.testImpulse(); wake.trySend(Unit) }
+    /** Touch-drag pulls the jelly; release springs back with overshoot. */
+    fun pullWiggle(x: Float, y: Float) { wiggle.setPull(x, y); wake.trySend(Unit) }
+    fun releaseWiggle() = wiggle.releasePull()
 }
 
 /**
  * Registers accelerometer + gyroscope only while this composable is on
  * screen (battery), unregisters on dispose/pause. A frame loop advances the
- * impulse spring and effect phase. When [enabled] is false or no sensor
- * exists, values stay at rest — the clock still renders normally.
+ * impulse spring, the Wiggle jelly spring and the effect phase. Directional
+ * shakes throw the jelly; holding the phone tilted bends it gently.
  */
 @Composable
-fun rememberTilt(enabled: Boolean, animateEffect: Boolean): TiltSnapshot {
+fun rememberTilt(
+    enabled: Boolean,
+    animateEffect: Boolean,
+    wiggleBounciness: Float = 0.7f,
+    tiltSensitivity: Float = 1f,
+): TiltSnapshot {
     val context = LocalContext.current
     val snapshot = remember { TiltSnapshot() }
     val math = remember { TiltMath() }
+    snapshot.bounciness = wiggleBounciness
+    snapshot.sensitivity = tiltSensitivity
 
     DisposableEffect(enabled) {
         if (!enabled) {
@@ -65,15 +85,30 @@ fun rememberTilt(enabled: Boolean, animateEffect: Boolean): TiltSnapshot {
     }
 
     LaunchedEffect(enabled, animateEffect) {
-        if (!enabled && !animateEffect) return@LaunchedEffect
         var last = 0L
         var phaseAccum = 0f
         while (true) {
+            // Nothing moving and no sensors: poll slowly so a "Test wiggle"
+            // impulse or touch pull still animates, without burning frames.
+            if (!enabled && !animateEffect && !snapshot.wiggle.active) {
+                last = 0L
+                snapshot.wake.receive()   // true idle until Test wiggle / pull
+                continue
+            }
             withFrameNanos { frame ->
                 if (last != 0L) {
-                    val dt = (frame - last) / 1_000_000_000f
+                    val dt = ((frame - last) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                     math.step(dt)
-                    // Publish phase at ~30 fps: smooth effect, half the redraws.
+                    // Directional shake -> throw the jelly that way.
+                    val shake = math.consumeShake()
+                    if (shake > 0f) {
+                        snapshot.wiggle.impulse(
+                            math.shakeDirX, math.shakeDirY,
+                            shake * snapshot.sensitivity.coerceIn(0.4f, 1.6f))
+                    }
+                    val bendX = if (enabled) math.tiltX * 0.16f * snapshot.sensitivity else 0f
+                    val bendY = if (enabled) -math.tiltY * 0.10f * snapshot.sensitivity else 0f
+                    snapshot.wiggle.step(dt, snapshot.bounciness, bendX, bendY)
                     if (animateEffect) {
                         phaseAccum += dt
                         if (phaseAccum >= 0.033f) {
@@ -83,10 +118,14 @@ fun rememberTilt(enabled: Boolean, animateEffect: Boolean): TiltSnapshot {
                     }
                 }
                 last = frame
-                // Only publish when meaningfully changed to avoid needless redraws.
                 if (kotlin.math.abs(snapshot.tiltX - math.tiltX) > 0.0015f) snapshot.tiltX = math.tiltX
                 if (kotlin.math.abs(snapshot.tiltY - math.tiltY) > 0.0015f) snapshot.tiltY = math.tiltY
                 if (kotlin.math.abs(snapshot.impulse - math.impulse) > 0.004f) snapshot.impulse = math.impulse
+                // Wiggle publishes every frame while moving (smooth jelly),
+                // and snaps to exact rest so redraws stop when settled.
+                val wx = snapshot.wiggle.posX; val wy = snapshot.wiggle.posY
+                if (kotlin.math.abs(snapshot.wiggleX - wx) > 0.0008f) snapshot.wiggleX = wx
+                if (kotlin.math.abs(snapshot.wiggleY - wy) > 0.0008f) snapshot.wiggleY = wy
             }
         }
     }

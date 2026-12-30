@@ -20,7 +20,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -99,7 +99,7 @@ class LockActivity : ComponentActivity() {
                         LockScreen(settings = settings, onDismiss = { finish() },
                             onShortcut = { openShortcut(it) }, startExpanded = true)
                         androidx.compose.material3.Text(
-                            "Preview — tilt your device",
+                            "Preview — shake or tilt your device",
                             color = Color.White, fontSize = 15.sp,
                             modifier = Modifier.align(Alignment.TopCenter)
                                 .padding(top = 54.dp)
@@ -176,13 +176,35 @@ fun LockScreen(
     onShortcut: (String) -> Unit,
     fixedTime: LocalDateTime? = null,
     startExpanded: Boolean = false,
+    testWiggleX: Float? = null,
+    testWiggleY: Float? = null,
+    testWallpaper: android.graphics.Bitmap? = null,
 ) {
     val context = LocalContext.current
-    val wallpaper = remember(settings.wallpaperId) { WallpaperStore.bitmap(context, settings) }
-    val mask = remember(settings.wallpaperId, settings.effectArea) {
-        if (settings.effectArea == 1) WallpaperStore.loadMask(context, settings.wallpaperId) else null
+    val wallpaper = testWallpaper
+        ?: remember(settings.wallpaperId) { WallpaperStore.bitmap(context, settings) }
+    val mask = remember(settings.wallpaperId, settings.effectArea, settings.depthEnabled) {
+        if (settings.effectArea == 1 || settings.depthEnabled)
+            WallpaperStore.loadMask(context, settings.wallpaperId) else null
     }
-    val tilt = rememberTilt(settings.tiltEnabled, settings.dynamicEffect != 0)
+    val tilt = rememberTilt(settings.tiltEnabled, settings.dynamicEffect in intArrayOf(1, 2, 3, 5, 6) || settings.petEnabled,
+        settings.wiggleBounciness, settings.tiltSensitivity)
+    val flip = rememberFlip(settings, tilt)
+    // Real charging state for the pet companion.
+    var charging by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                val status = intent.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1)
+                charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == android.os.BatteryManager.BATTERY_STATUS_FULL
+            }
+        }
+        val sticky = context.registerReceiver(receiver,
+            IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        sticky?.let { receiver.onReceive(context, it) }
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
     val blurred = remember(settings.wallpaperId, settings.blur) { WallpaperStore.blurred(context, settings) }
     var now by remember { mutableStateOf(fixedTime ?: LocalDateTime.now()) }
     LaunchedEffect(fixedTime) {
@@ -235,29 +257,55 @@ fun LockScreen(
             .pointerInput(Unit) {
                 heightPx = size.height.toFloat()
                 val tracker = VelocityTracker()
-                detectVerticalDragGestures(
-                    onDragStart = { tracker.resetTracking() },
+                var totalX = 0f; var totalY = 0f; var pullingJelly = false
+                detectDragGestures(
+                    onDragStart = { tracker.resetTracking(); totalX = 0f; totalY = 0f; pullingJelly = false },
                     onDragEnd = {
+                        tilt.releaseWiggle()
                         val velocity = tracker.calculateVelocity().y
-                        if (GestureLogic.shouldDismiss(dragY.value, heightPx, velocity)) dismiss()
+                        if (!pullingJelly && GestureLogic.shouldDismiss(dragY.value, heightPx, velocity)) dismiss()
                         else scope.launch {
                             dragY.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 320f))
                         }
                     },
                     onDragCancel = {
+                        tilt.releaseWiggle()
                         scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 320f)) }
                     },
-                ) { change, dragAmount ->
+                ) { change, drag ->
                     change.consume()
                     tracker.addPosition(change.uptimeMillis, change.position)
-                    scope.launch {
-                        dragY.snapTo(GestureLogic.resisted(dragY.value + dragAmount, heightPx))
+                    totalX += drag.x; totalY += drag.y
+                    // Mostly-horizontal or downward drag pulls the Wiggle jelly;
+                    // a clear upward swipe dismisses to the phone's own lock.
+                    if (!pullingJelly && totalY < -60f &&
+                        kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.4f) {
+                        pullingJelly = false
+                    } else if (kotlin.math.abs(totalX) > 24f || totalY > 24f) {
+                        pullingJelly = true
+                    }
+                    if (pullingJelly && settings.dynamicEffect == LuminaSettings.EFFECT_WIGGLE) {
+                        tilt.pullWiggle(
+                            (totalX / size.width * 1.6f).coerceIn(-1f, 1f),
+                            (totalY / size.height * 1.6f).coerceIn(-1f, 1f))
+                    } else if (!pullingJelly) {
+                        scope.launch {
+                            dragY.snapTo(GestureLogic.resisted(dragY.value + drag.y, heightPx))
+                        }
                     }
                 }
             }
     ) {
+        val videoMode = settings.wallpaperSource == 2 && WallpaperStore.hasVideo(context) &&
+            testWallpaper == null
+        if (videoMode) {
+            VideoWallpaper(Modifier.fillMaxSize(),
+                parallaxX = if (settings.tiltEnabled) -tilt.tiltX * 26f else 0f)
+        }
         GlassClock(
-            settings = settings, wallpaper = wallpaper, blurred = blurred,
+            settings = settings,
+            wallpaper = if (settings.wallpaperSource == 1) flip.current ?: wallpaper else wallpaper,
+            blurred = blurred,
             timeText = ClockFormat.time(now, settings.hour24),
             dateText = if (settings.showDate) ClockFormat.date(now, long = true) else null,
             amPm = if (settings.hour24) null else ClockFormat.amPm(now.hour),
@@ -265,7 +313,19 @@ fun LockScreen(
             modifier = Modifier.fillMaxSize(),
             tiltX = tilt.tiltX, tiltY = tilt.tiltY, impulse = tilt.impulse,
             phase = tilt.phase, mask = mask,
+            wiggleX = testWiggleX ?: tilt.wiggleX, wiggleY = testWiggleY ?: tilt.wiggleY,
+            flipNext = flip.next, flipProgress = flip.progress, flipDirection = flip.direction,
+            videoMode = videoMode, charging = charging, hour = now.hour,
         )
+        if (settings.wallpaperSource == 1 && flip.bitmaps.size > 1) {
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 196.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                flip.bitmaps.indices.forEach { i ->
+                    Box(Modifier.size(if (i == flip.index) 10.dp else 8.dp).clip(CircleShape)
+                        .background(if (i == flip.index) Color.White else Color.White.copy(alpha = 0.45f)))
+                }
+            }
+        }
 
         val chromeAlpha = ((progress.value - 0.55f) / 0.45f).coerceIn(0f, 1f)
         // Fingerprint ring: tap to go to the phone's own unlock.

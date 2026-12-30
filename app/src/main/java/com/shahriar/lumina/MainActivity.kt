@@ -173,25 +173,48 @@ fun LivePreview(settings: LuminaSettings, modifier: Modifier = Modifier, replayK
     LaunchedEffect(Unit) {
         while (true) { now = LocalDateTime.now(); delay(ClockFormat.msToNextMinute(now)) }
     }
-    val mask = remember(settings.wallpaperId, settings.effectArea) {
-        if (settings.effectArea == 1) WallpaperStore.loadMask(context, settings.wallpaperId) else null
+    val mask = remember(settings.wallpaperId, settings.effectArea, settings.depthEnabled) {
+        if (settings.effectArea == 1 || settings.depthEnabled)
+            WallpaperStore.loadMask(context, settings.wallpaperId) else null
     }
-    val tilt = rememberTilt(settings.tiltEnabled, settings.dynamicEffect != 0)
+    val tilt = rememberTilt(settings.tiltEnabled, settings.dynamicEffect in intArrayOf(1, 2, 3, 5, 6) || settings.petEnabled,
+        settings.wiggleBounciness, settings.tiltSensitivity)
+    val flip = rememberFlip(settings, tilt)
     val progress = remember { Animatable(0f) }
-    LaunchedEffect(replayKey, settings.wallpaperId) {
+    LaunchedEffect(replayKey, settings.wallpaperId, settings.wallpaperSource) {
         progress.snapTo(0f)
         delay(if (settings.aodIntro) (450 / settings.animSpeed).toLong() else 60)
         progress.animateTo(1f, spring(dampingRatio = 0.68f, stiffness = 95f * settings.animSpeed))
     }
-    GlassClock(
-        settings = settings, wallpaper = wallpaper, blurred = blurred,
-        timeText = ClockFormat.time(now, settings.hour24),
-        dateText = if (settings.showDate) ClockFormat.date(now, long = true) else null,
-        amPm = if (settings.hour24) null else ClockFormat.amPm(now.hour),
-        progress = progress.value, sweep = -1f, modifier = modifier,
-        tiltX = tilt.tiltX, tiltY = tilt.tiltY, impulse = tilt.impulse,
-        phase = tilt.phase, mask = mask,
-    )
+    val videoMode = settings.wallpaperSource == 2 && WallpaperStore.hasVideo(context)
+    val effectiveWallpaper = if (settings.wallpaperSource == 1) flip.current ?: wallpaper else wallpaper
+    Box(modifier) {
+        if (videoMode) {
+            VideoWallpaper(Modifier.fillMaxSize(),
+                parallaxX = if (settings.tiltEnabled) -tilt.tiltX * 18f else 0f)
+        }
+        GlassClock(
+            settings = settings, wallpaper = effectiveWallpaper, blurred = blurred,
+            timeText = ClockFormat.time(now, settings.hour24),
+            dateText = if (settings.showDate) ClockFormat.date(now, long = true) else null,
+            amPm = if (settings.hour24) null else ClockFormat.amPm(now.hour),
+            progress = progress.value, sweep = -1f, modifier = Modifier.fillMaxSize(),
+            tiltX = tilt.tiltX, tiltY = tilt.tiltY, impulse = tilt.impulse,
+            phase = tilt.phase, mask = mask,
+            wiggleX = tilt.wiggleX, wiggleY = tilt.wiggleY,
+            flipNext = flip.next, flipProgress = flip.progress, flipDirection = flip.direction,
+            videoMode = videoMode, hour = now.hour,
+        )
+        if (settings.wallpaperSource == 1 && flip.bitmaps.size > 1) {
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 44.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                flip.bitmaps.indices.forEach { i ->
+                    Box(Modifier.size(if (i == flip.index) 9.dp else 7.dp).clip(CircleShape)
+                        .background(if (i == flip.index) Color.White else Color.White.copy(alpha = 0.45f)))
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -342,9 +365,27 @@ internal fun WallpaperScreen(settings: LuminaSettings, update: (LuminaSettings) 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) {
             if (WallpaperStore.saveCustom(context, uri)) {
-                update(settings.copy(wallpaperId = "custom"))
+                update(settings.copy(wallpaperId = "custom", wallpaperSource = 0))
                 Toast.makeText(context, "Wallpaper saved", Toast.LENGTH_SHORT).show()
             } else Toast.makeText(context, "Could not read that photo — try another", Toast.LENGTH_LONG).show()
+        }
+    }
+    var flipRefresh by remember { mutableIntStateOf(0) }
+    val flipPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
+        if (uris.isNotEmpty()) {
+            val count = WallpaperStore.addFlipPhotos(context, uris)
+            flipRefresh++
+            update(settings.copy(wallpaperSource = 1, flipCount = count))
+            Toast.makeText(context, "Flip Cards: $count photo(s) saved", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) {
+            if (WallpaperStore.saveVideo(context, uri)) {
+                update(settings.copy(wallpaperSource = 2, wallpaperId = "custom"))
+                Toast.makeText(context, "Video wallpaper saved", Toast.LENGTH_SHORT).show()
+            } else Toast.makeText(context, "Could not read that video — try another", Toast.LENGTH_LONG).show()
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -356,6 +397,110 @@ internal fun WallpaperScreen(settings: LuminaSettings, update: (LuminaSettings) 
             LivePreview(settings, Modifier.fillMaxSize())
         }
         Spacer(Modifier.height(16.dp))
+        // Wallpaper source: Photo / Flip Cards / Video (serial order)
+        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(Color.White.copy(alpha = 0.07f)).padding(4.dp)) {
+                listOf(0 to "Photo", 1 to "Flip Cards", 2 to "Video").forEach { (src, label) ->
+                    val selected = settings.wallpaperSource == src
+                    Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) Accent else Color.Transparent)
+                        .clickable { update(settings.copy(wallpaperSource = src)) }
+                        .semantics { contentDescription = "Wallpaper source $label" },
+                        contentAlignment = Alignment.Center) {
+                        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            color = if (selected) Color.White else Muted)
+                    }
+                }
+            }
+            if (settings.wallpaperSource == 1) {
+                val count = remember(flipRefresh, settings.flipCount) { WallpaperStore.flipCount(context) }
+                Text("Flip Cards — tilt the phone left or right to flip between your photos (2–4).",
+                    fontSize = 13.sp, color = Muted, lineHeight = 19.sp)
+                if (count == 0) {
+                    Text("No flip photos yet. Add at least 2 of your own photos.",
+                        fontSize = 13.sp, color = Accent2)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        (0 until count).forEach { i ->
+                            val bmp = remember(i, flipRefresh) { WallpaperStore.flipBitmap(context, i) }
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.fillMaxWidth().aspectRatio(0.62f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))) {
+                                    if (bmp != null) Image(bmp.asImageBitmap(), "Flip photo ${i + 1}",
+                                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                }
+                                Row {
+                                    Text("‹", fontSize = 20.sp, color = Color.White,
+                                        modifier = Modifier.size(48.dp)
+                                            .clickable {
+                                                WallpaperStore.moveFlipPhoto(context, i, -1); flipRefresh++
+                                            }
+                                            .semantics { contentDescription = "Move flip photo ${i + 1} left" }
+                                            .padding(12.dp))
+                                    Text("✕", fontSize = 15.sp, color = Color(0xFFFDA4AF),
+                                        modifier = Modifier.size(48.dp)
+                                            .clickable {
+                                                val n = WallpaperStore.removeFlipPhoto(context, i)
+                                                flipRefresh++
+                                                update(settings.copy(flipCount = n))
+                                            }
+                                            .semantics { contentDescription = "Remove flip photo ${i + 1}" }
+                                            .padding(14.dp))
+                                    Text("›", fontSize = 20.sp, color = Color.White,
+                                        modifier = Modifier.size(48.dp)
+                                            .clickable {
+                                                WallpaperStore.moveFlipPhoto(context, i, 1); flipRefresh++
+                                            }
+                                            .semantics { contentDescription = "Move flip photo ${i + 1} right" }
+                                            .padding(12.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+                Button(onClick = {
+                    flipPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                    Text(if (count == 0) "Add flip photos" else "Add more photos (max 4)",
+                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Text("Flip transition", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(Color.White.copy(alpha = 0.07f)).padding(4.dp)) {
+                    LuminaSettings.FLIP_NAMES.forEachIndexed { i, label ->
+                        val selected = settings.flipTransition == i
+                        Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(13.dp))
+                            .background(if (selected) Accent else Color.Transparent)
+                            .clickable { update(settings.copy(flipTransition = i)) }
+                            .semantics { contentDescription = "Flip transition $label" },
+                            contentAlignment = Alignment.Center) {
+                            Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                color = if (selected) Color.White else Muted)
+                        }
+                    }
+                }
+            }
+            if (settings.wallpaperSource == 2) {
+                Text("Video wallpaper plays muted and looping on the lock screen, with the glass " +
+                    "clock and tilt parallax over it. It uses more battery than a photo while " +
+                    "the screen is on. Jelly mesh effects (Wiggle) cannot deform a video, so " +
+                    "they pause in Video mode; Glint and Glowing still work over it.",
+                    fontSize = 13.sp, color = Muted, lineHeight = 19.sp)
+                if (WallpaperStore.hasVideo(context)) {
+                    Text("A video is saved and ready.", fontSize = 13.sp, color = Accent2)
+                }
+                Button(onClick = {
+                    videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                    Text("Choose my video", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
         Button(
             onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(56.dp),
@@ -376,7 +521,7 @@ internal fun WallpaperScreen(settings: LuminaSettings, update: (LuminaSettings) 
         Spacer(Modifier.height(10.dp))
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            modifier = Modifier.padding(horizontal = 20.dp).height(360.dp),
+            modifier = Modifier.padding(horizontal = 20.dp).height(480.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             userScrollEnabled = false,
@@ -388,7 +533,7 @@ internal fun WallpaperScreen(settings: LuminaSettings, update: (LuminaSettings) 
                     Box(Modifier.fillMaxWidth().aspectRatio(0.57f).clip(RoundedCornerShape(18.dp))
                         .border(if (selected) 2.5.dp else 1.dp,
                             if (selected) Accent2 else Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
-                        .clickable { update(settings.copy(wallpaperId = wp.id)) }
+                        .clickable { update(settings.copy(wallpaperId = wp.id, wallpaperSource = 0)) }
                         .semantics { contentDescription = wp.name }) {
                         Image(thumb.asImageBitmap(), contentDescription = wp.name,
                             contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -489,6 +634,25 @@ internal fun CustomizeScreen(settings: LuminaSettings, update: (LuminaSettings) 
             }
             SettingSwitch("AOD intro", "Black screen, small clock, then the spring expansion", settings.aodIntro) {
                 update(settings.copy(aodIntro = it))
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Panel)
+                .padding(horizontal = 18.dp, vertical = 14.dp)) {
+                Text("AOD style", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(Color.White.copy(alpha = 0.07f)).padding(4.dp)) {
+                    LuminaSettings.AOD_NAMES.forEachIndexed { i, label ->
+                        val selected = settings.aodStyle == i
+                        Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(13.dp))
+                            .background(if (selected) Accent else Color.Transparent)
+                            .clickable { update(settings.copy(aodStyle = i)) }
+                            .semantics { contentDescription = "AOD style $label" },
+                            contentAlignment = Alignment.Center) {
+                            Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                color = if (selected) Color.White else Muted)
+                        }
+                    }
+                }
             }
             SettingSwitch("Light sweep", "A shine travels across the glass digits", settings.lightSweep) {
                 update(settings.copy(lightSweep = it))
