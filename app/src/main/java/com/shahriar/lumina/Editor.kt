@@ -98,6 +98,12 @@ enum class PreviewGesture { None, Crop, Brush, DecorateDrag }
  * bumped version per interpolated point, recomposing the whole preview
  * dozens of times per stroke (the "not smooth" jank). */
 class MaskHolder(val bitmap: Bitmap) {
+    companion object {
+        private val saveExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+                Thread(r, "lumina-mask-save").apply { isDaemon = true }
+            }
+    }
     var version by mutableIntStateOf(0)
     private val canvas = AndroidCanvas(bitmap)
     private val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
@@ -141,8 +147,14 @@ class MaskHolder(val bitmap: Bitmap) {
     fun save(context: Context, wallpaperId: String) {
         // PNG encode off the UI thread (was a hitch at every stroke end);
         // copy first so the next stroke can't race the encoder.
-        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return
-        Thread { WallpaperStore.saveMask(context, wallpaperId, copy) }.start()
+        val copy = runCatching { bitmap.copy(Bitmap.Config.ARGB_8888, false) }
+            .getOrNull() ?: return
+        // Serialized: overlapping stroke-end threads used to write the
+        // same PNG concurrently, corrupting it (crash on next load).
+        saveExecutor.execute {
+            WallpaperStore.saveMask(context, wallpaperId, copy)
+            copy.recycle()
+        }
     }
 }
 
@@ -156,7 +168,7 @@ fun rememberMaskHolder(wallpaperId: String): MaskHolder {
  * and the bottom-sheet controls share one source of truth. */
 class EditorState {
     var brushing by mutableStateOf(false)
-    var brushSize by mutableFloatStateOf(0.45f)
+    var brushSize by mutableFloatStateOf(0.5f)
     var eraser by mutableStateOf(false)
     var testTrigger by mutableIntStateOf(0)
     var selectedSticker by mutableIntStateOf(-1)
@@ -176,7 +188,7 @@ fun CanvasPreview(
     gesture: PreviewGesture = PreviewGesture.None,
     hint: String? = null,
     maskHolder: MaskHolder? = null,
-    brushSize: Float = 0.45f,
+    brushSize: Float = 0.5f,
     eraser: Boolean = false,
     selectedSticker: Int = -1,
     testWiggleTrigger: Int = 0,

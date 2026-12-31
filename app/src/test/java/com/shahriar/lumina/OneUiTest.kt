@@ -90,6 +90,31 @@ class OneUiTest {
         store.save(d)
     }
 
+    @Test fun corruptSavedStateNeverCrashesLoad() {
+        // v2.5.1 crash fix: type-mismatched prefs, corrupt mask and
+        // corrupt custom photo must fall back, never exit the app.
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefs = context.getSharedPreferences("lumina", android.content.Context.MODE_PRIVATE)
+        prefs.edit().putString("zoom", "not-a-float").putString("mediaRev", "x")
+            .putInt("wallpaperId", 42).commit()
+        val loaded = SettingsStore(context).load() // must not throw
+        org.junit.Assert.assertTrue(loaded.zoom in 1f..2f)
+        prefs.edit().clear().commit()
+
+        val maskFile = WallpaperStore.maskFile(context, "corrupt-test")
+        maskFile.writeBytes(ByteArray(2048) { 0x55 })
+        val mask = WallpaperStore.loadMask(context, "corrupt-test")
+        org.junit.Assert.assertEquals(MaskLogic.MASK_W, mask.width)
+        org.junit.Assert.assertEquals(MaskLogic.MASK_H, mask.height)
+        maskFile.delete()
+
+        WallpaperStore.customFile(context).writeBytes(ByteArray(4096) { 0x33 })
+        val bmp = WallpaperStore.bitmap(context,
+            LuminaSettings(wallpaperId = "custom", mediaRev = 999999L))
+        org.junit.Assert.assertTrue(bmp.width > 0 && bmp.height > 0)
+        WallpaperStore.customFile(context).delete()
+    }
+
     @Test fun labelStickersAndPresetsExist() {
         assertTrue(StickerLogic.NAMES.contains("Label: Love"))
         val decoded = StickerLogic.decode("10,0.5,0.5,1.0,0.0")

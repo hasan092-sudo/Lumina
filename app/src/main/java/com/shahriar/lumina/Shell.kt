@@ -264,7 +264,7 @@ private fun WiggleEditor(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingSlider("Brush size", "${(editor.brushSize * 100).toInt()}%",
-                    editor.brushSize, 0.1f..1f, waveEnds = true) { editor.brushSize = it }
+                    editor.brushSize, 0f..1f, waveEnds = true) { editor.brushSize = it }
                 // Clear Brush | Eraser switch: selected side is obvious,
                 // switching mid-session keeps the mask and applies at once.
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))

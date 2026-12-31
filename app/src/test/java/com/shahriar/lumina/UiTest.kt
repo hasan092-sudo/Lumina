@@ -521,13 +521,13 @@ class UiTest {
             MaskLogic.MASK_W, MaskLogic.MASK_H, android.graphics.Bitmap.Config.ARGB_8888)
         val holder = MaskHolder(bmp)
         assertEquals(0f, holder.coverage(), 0.001f)
-        holder.paintLine(0.2f, 0.5f, 0.8f, 0.5f, 0.45f, eraser = false)
+        holder.paintLine(0.2f, 0.5f, 0.8f, 0.5f, 0.8f, eraser = false)
         val painted = holder.coverage()
         assertTrue("painted coverage $painted", painted > 0.01f)
-        holder.paintLine(0.2f, 0.5f, 0.8f, 0.5f, 0.45f, eraser = true)
+        holder.paintLine(0.2f, 0.5f, 0.8f, 0.5f, 0.8f, eraser = true)
         assertTrue(holder.coverage() < painted * 0.2f)
         // Background area inverts weights: painted = still, unpainted = wiggle.
-        holder.paint(0.5f, 0.5f, 0.45f, eraser = false)
+        holder.paint(0.5f, 0.5f, 0.8f, eraser = false)
         val inv = maskWeights(bmp, 20, 34, invert = true)
         val normal = maskWeights(bmp, 20, 34)
         assertTrue(inv[17 * 21 + 10] < normal[17 * 21 + 10])
@@ -561,7 +561,7 @@ class UiTest {
         big.paintLine(0.2f, 0.5f, 0.8f, 0.5f, 1f, eraser = true)
         assertTrue("after erase ${big.coverage()}", big.coverage() < 0.005f)
         // Deformation: painted centre vertices move, unpainted corners still.
-        val holder = fresh(); holder.paint(0.5f, 0.5f, 0.6f, eraser = false)
+        val holder = fresh(); holder.paint(0.5f, 0.5f, 1f, eraser = false)
         val weights = maskWeights(holder.bitmap, 20, 34)
         val bmp = android.graphics.Bitmap.createBitmap(200, 400,
             android.graphics.Bitmap.Config.ARGB_8888)

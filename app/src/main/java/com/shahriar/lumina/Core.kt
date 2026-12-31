@@ -170,7 +170,12 @@ class SettingsStore(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("lumina", Context.MODE_PRIVATE)
 
-    fun load(): LuminaSettings {
+    /** Never crash on load: corrupt or type-mismatched saved prefs
+     * (upgrades, interrupted writes) fall back to defaults. */
+    fun load(): LuminaSettings =
+        runCatching { loadUnsafe() }.getOrDefault(LuminaSettings().coerced())
+
+    private fun loadUnsafe(): LuminaSettings {
         // v1.1 migration: Wiggle is the headline effect. New installs default
         // to it; upgraders whose saved effect was None get it once (flag so a
         // later deliberate "None" choice is respected). A chosen effect stays.
@@ -472,8 +477,15 @@ object MaskLogic {
     const val MASK_H = 640
     fun toMaskX(fractionX: Float) = (fractionX.coerceIn(0f, 1f) * MASK_W)
     fun toMaskY(fractionY: Float) = (fractionY.coerceIn(0f, 1f) * MASK_H)
-    /** Brush radius in mask px from the UI slider value (0..1). */
-    fun brushRadius(slider: Float) = 14f + slider.coerceIn(0f, 1f) * 86f
+    /** Brush radius in mask px from the UI slider value (0..1).
+     * v2.5.1: minimum was 14 (diameter ~7.8% of card, and the slider
+     * itself started at 0.1 = ~12.5%) — far too big for detail.
+     * Exponential map: min radius 2.5 (diameter ~1.4% of card width,
+     * fine detail), max 90, low end truly small. */
+    fun brushRadius(slider: Float): Float {
+        val t = if (slider.isFinite()) slider.coerceIn(0f, 1f) else 0f
+        return 2.5f * Math.pow(36.0, t.toDouble()).toFloat()
+    }
     /** Fraction of mask pixels painted (alpha > 0), sampled for speed. */
     fun coverage(pixels: IntArray): Float {
         if (pixels.isEmpty()) return 0f

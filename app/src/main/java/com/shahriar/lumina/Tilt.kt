@@ -68,6 +68,7 @@ fun rememberTilt(
         snapshot.sensorAvailable = accel != null
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
+                if (event.values.size < 3) return
                 when (event.sensor.type) {
                     Sensor.TYPE_ACCELEROMETER ->
                         math.onAccelerometer(event.values[0], event.values[1], event.values[2])
@@ -77,7 +78,7 @@ fun rememberTilt(
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         }
-        if (sm != null && accel != null) {
+        if (sm != null && accel != null) runCatching {
             sm.registerListener(listener, accel, 8000) // ~125 Hz: smooth tilt, still battery-sane
             if (gyro != null) sm.registerListener(listener, gyro, 8000)
         }

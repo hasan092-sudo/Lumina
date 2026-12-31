@@ -5,6 +5,16 @@ OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects,
 plus the Samsung One UI lock-screen feature set, to any phone. All effects
 are original code; no copied assets or branding. No internet permission.
 
+## Layout (v2.5.1) — crash + brush size fix
+
+App no longer exits after loading: settings load falls back on corrupt/
+type-mismatched prefs, custom photo and mask decode are size-capped and
+guarded, mask PNG writes are serialized + atomic (concurrent stroke-end
+writes corrupted it), sensor values/registration and wallpaper draw/
+preference callbacks are guarded. Brush minimum is now fine detail:
+slider starts at 0 and maps exponentially, min diameter ~1.4% of card
+width (was ~12.5% at minimum), preview ring matches stroke width.
+
 ## Layout (v2.5.0) — brush/eraser/effect fixes
 
 Eraser and brush-size now take effect immediately (stale gesture closure

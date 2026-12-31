@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        Channels.ensure(this)
+        runCatching { Channels.ensure(this) }
         setContent { LuminaTheme { LuminaApp(resumeTick.intValue) } }
     }
     override fun onResume() { super.onResume(); resumeTick.intValue++ }

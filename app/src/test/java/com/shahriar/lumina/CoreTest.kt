@@ -104,6 +104,17 @@ class TiltAndMaskTest {
         org.junit.Assert.assertEquals(180f, MaskLogic.toMaskX(0.5f), 0.01f)
         org.junit.Assert.assertEquals(0f, MaskLogic.toMaskY(-1f), 0.01f)
         org.junit.Assert.assertTrue(MaskLogic.brushRadius(1f) > MaskLogic.brushRadius(0f))
+        // v2.5.1: minimum brush is fine detail (~1.4% of card width),
+        // low end truly small, mapping monotonic.
+        val minDiameterFraction = MaskLogic.brushRadius(0f) * 2f / MaskLogic.MASK_W
+        org.junit.Assert.assertTrue("min brush too big: $minDiameterFraction",
+            minDiameterFraction < 0.02f)
+        org.junit.Assert.assertTrue(MaskLogic.brushRadius(0.25f) < 8f)
+        var prev = 0f
+        for (i in 0..10) {
+            val r = MaskLogic.brushRadius(i / 10f)
+            org.junit.Assert.assertTrue(r > prev); prev = r
+        }
         val px = IntArray(700) { if (it % 2 == 0) 0xFF000000.toInt() else 0 }
         org.junit.Assert.assertTrue(MaskLogic.coverage(px) in 0.3f..0.7f)
         org.junit.Assert.assertEquals(0f, MaskLogic.coverage(IntArray(0)), 0.001f)

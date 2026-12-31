@@ -144,6 +144,10 @@ class LuminaWallpaperService : WallpaperService() {
         }
 
         override fun onSharedPreferenceChanged(sp: SharedPreferences?, key: String?) {
+            runCatching { onPrefsChanged() }
+        }
+
+        private fun onPrefsChanged() {
             // Editor saved something: apply live, no re-setting needed.
             settings = store.load()
             // Brush mask edits save no settings key the mediaKey sees:
@@ -231,18 +235,21 @@ class LuminaWallpaperService : WallpaperService() {
         private fun setSensors(on: Boolean) {
             if (on == sensorsOn) return
             val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
-            if (on) {
-                sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
-                    sm.registerListener(this, it, 8000)
-                }
-                sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let {
-                    sm.registerListener(this, it, 8000)
-                }
-            } else sm.unregisterListener(this)
+            runCatching {
+                if (on) {
+                    sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
+                        sm.registerListener(this, it, 8000)
+                    }
+                    sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let {
+                        sm.registerListener(this, it, 8000)
+                    }
+                } else sm.unregisterListener(this)
+            }
             sensorsOn = on
         }
 
         override fun onSensorChanged(event: SensorEvent) {
+            if (event.values.size < 3) return
             when (event.sensor.type) {
                 Sensor.TYPE_ACCELEROMETER ->
                     math.onAccelerometer(event.values[0], event.values[1], event.values[2])
@@ -278,6 +285,11 @@ class LuminaWallpaperService : WallpaperService() {
         }
 
         private fun draw() {
+            // A draw failure must never kill the wallpaper/app process.
+            runCatching { drawUnsafe() }
+        }
+
+        private fun drawUnsafe() {
             val holder = surfaceHolder ?: return
             if (surfaceW <= 0 || surfaceH <= 0) return
             val nowNs = System.nanoTime()

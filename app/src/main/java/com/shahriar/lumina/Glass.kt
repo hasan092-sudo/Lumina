@@ -60,20 +60,41 @@ object WallpaperStore {
         File(context.filesDir, "mask_" + wallpaperId.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".png")
 
     fun loadMask(context: Context, wallpaperId: String): Bitmap {
-        val f = maskFile(context, wallpaperId)
-        if (f.exists()) {
-            BitmapFactory.decodeFile(f.absolutePath)?.let {
-                if (it.width == MaskLogic.MASK_W && it.height == MaskLogic.MASK_H) return it
+        // Guarded: a corrupt/oversized mask file must never crash load.
+        runCatching {
+            val f = maskFile(context, wallpaperId)
+            if (f.exists() && f.length() in 1..4_000_000) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(f.absolutePath, bounds)
+                if (bounds.outWidth == MaskLogic.MASK_W && bounds.outHeight == MaskLogic.MASK_H) {
+                    BitmapFactory.decodeFile(f.absolutePath)?.let { return it }
+                }
             }
         }
         return Bitmap.createBitmap(MaskLogic.MASK_W, MaskLogic.MASK_H, Bitmap.Config.ARGB_8888)
     }
 
-    fun saveMask(context: Context, wallpaperId: String, mask: Bitmap) {
+    /** Decode a file capped to [maxW]x[maxH] (sampled) — a huge saved
+     * photo/video frame decoded full-size was an OOM crash on load. */
+    internal fun decodeCapped(file: File, maxW: Int = 1440, maxH: Int = 2560): Bitmap? =
         runCatching {
-            FileOutputStream(maskFile(context, wallpaperId)).use {
-                mask.compress(Bitmap.CompressFormat.PNG, 100, it)
-            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+            var sample = 1
+            while (bounds.outWidth / sample > maxW || bounds.outHeight / sample > maxH) sample *= 2
+            BitmapFactory.decodeFile(file.absolutePath,
+                BitmapFactory.Options().apply { inSampleSize = sample })
+        }.getOrNull()
+
+    fun saveMask(context: Context, wallpaperId: String, mask: Bitmap) {
+        // Atomic: write temp then rename, so an interrupted/concurrent
+        // save can never leave a truncated PNG that breaks next load.
+        runCatching {
+            val target = maskFile(context, wallpaperId)
+            val tmp = File(target.parentFile, target.name + ".tmp")
+            FileOutputStream(tmp).use { mask.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true); tmp.delete() }
         }
     }
 
@@ -100,6 +121,7 @@ object WallpaperStore {
         val input = context.contentResolver.openInputStream(uri) ?: return false
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         input.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
         var sample = 1
         while (bounds.outWidth / sample > 1440 || bounds.outHeight / sample > 2560) sample *= 2
         val bmp = context.contentResolver.openInputStream(uri)?.use {
@@ -115,12 +137,14 @@ object WallpaperStore {
         val key = settings.wallpaperId + ":" + settings.generativeTheme + ":" + settings.variation +
             ":" + (if (settings.wallpaperId == "custom") customFile(context).lastModified() else 0L)
         cacheBitmap?.let { if (cacheKey == key) return it }
-        var bmp = when {
-            settings.wallpaperId == "generative" -> Generative.generate(settings.generativeTheme)
-            settings.wallpaperId == "custom" && customFile(context).exists() ->
-                BitmapFactory.decodeFile(customFile(context).absolutePath) ?: generate(BUILTIN_WALLPAPERS[0])
-            else -> generate(BUILTIN_WALLPAPERS.firstOrNull { it.id == settings.wallpaperId } ?: BUILTIN_WALLPAPERS[0])
-        }
+        var bmp = runCatching {
+            when {
+                settings.wallpaperId == "generative" -> Generative.generate(settings.generativeTheme)
+                settings.wallpaperId == "custom" && customFile(context).exists() ->
+                    decodeCapped(customFile(context)) ?: generate(BUILTIN_WALLPAPERS[0])
+                else -> generate(BUILTIN_WALLPAPERS.firstOrNull { it.id == settings.wallpaperId } ?: BUILTIN_WALLPAPERS[0])
+            }
+        }.getOrElse { generate(BUILTIN_WALLPAPERS[0]) }
         if (settings.variation > 0 && settings.wallpaperId != "custom") bmp = hueShift(bmp, settings.variation * 45f)
         cacheKey = key; cacheBitmap = bmp; blurKey = null
         return bmp
@@ -173,8 +197,7 @@ object WallpaperStore {
         var n = 0; while (n < 4 && flipFile(context, n).exists()) n++; return n
     }
     fun flipBitmap(context: Context, index: Int): Bitmap? =
-        flipFile(context, index).takeIf { it.exists() }
-            ?.let { BitmapFactory.decodeFile(it.absolutePath) }
+        flipFile(context, index).takeIf { it.exists() }?.let { decodeCapped(it) }
     /** Append picked photos (max 4 total). Returns new count, or -1 on failure. */
     fun addFlipPhotos(context: Context, uris: List<Uri>): Int {
         var count = flipCount(context)
