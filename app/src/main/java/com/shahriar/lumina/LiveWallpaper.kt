@@ -26,9 +26,17 @@ object LiveWallpaperLogic {
             s.wallpaperSource == 1 || s.tiltEnabled
 
     /** Frame interval: 0 = vsync-paced (Choreographer, display refresh
-     *  60/90/120 Hz — v2.2, was a drifting 33 ms timer ≈30 fps), else 1 s. */
-    fun frameDelayMs(s: LuminaSettings, visible: Boolean): Long = when {
+     *  60/90/120 Hz — v2.2, was a drifting 33 ms timer ≈30 fps), else 1 s.
+     *  v2.5.7: Wiggle only needs vsync while the jelly is actually
+     *  moving/pulling. Redrawing the full mesh at 120 fps forever (same
+     *  process as the app) heated/pressured memory until the system
+     *  killed the process after a few background/lock cycles — then
+     *  relaunch + engine restart decoded concurrently and died again.
+     *  Idle = 1 fps heartbeat; shake/touch/tilt wakes vsync frames. */
+    fun frameDelayMs(s: LuminaSettings, visible: Boolean, wiggleActive: Boolean = true): Long = when {
         !visible -> -1L                       // paused: no frames at all
+        s.dynamicEffect == LuminaSettings.EFFECT_WIGGLE && !s.petEnabled &&
+            s.wallpaperSource != 1 && !wiggleActive -> 1000L
         needsAnimation(s) -> 0L
         else -> 1000L
     }
@@ -122,7 +130,7 @@ class LuminaWallpaperService : WallpaperService() {
         }
         private fun schedule() {
             if (framePosted || !visible) return
-            val delay = LiveWallpaperLogic.frameDelayMs(settings, visible)
+            val delay = LiveWallpaperLogic.frameDelayMs(settings, visible, wiggle.active)
             framePosted = true
             if (delay <= 0L) choreographer.postFrameCallback(frame)
             else handler.postDelayed(frame, delay)
@@ -151,14 +159,21 @@ class LuminaWallpaperService : WallpaperService() {
         }
 
         override fun onDestroy() {
+            runCatching { handler.removeCallbacks(prefsReload) }
             runCatching { unschedule() }
             runCatching { prefs.unregisterOnSharedPreferenceChangeListener(this) }
             runCatching { setSensors(false) }
             super.onDestroy()
         }
 
+        // SettingsStore.save writes ~60 keys; Android fires this listener
+        // per key. Reloading settings+mask 60x on the main thread per
+        // Apply/import piled up work in the shared app+wallpaper process.
+        // Coalesce into one reload after the burst settles.
+        private val prefsReload = Runnable { runCatching { onPrefsChanged() } }
         override fun onSharedPreferenceChanged(sp: SharedPreferences?, key: String?) {
-            runCatching { onPrefsChanged() }
+            handler.removeCallbacks(prefsReload)
+            handler.postDelayed(prefsReload, 120L)
         }
 
         private fun onPrefsChanged() {
@@ -210,6 +225,7 @@ class LuminaWallpaperService : WallpaperService() {
         }
 
         private fun onTouchUnsafe(event: android.view.MotionEvent) {
+            if (visible) schedule() // wake vsync frames for tap/pull jelly
             // Touch the wallpaper: tap throws the jelly, drag pulls it,
             // release springs back — same as the editor. Corner shortcuts
             // only when he actually enabled them (clean wallpaper default).
@@ -284,6 +300,9 @@ class LuminaWallpaperService : WallpaperService() {
                 Sensor.TYPE_GYROSCOPE ->
                     math.onGyroscope(event.values[0], event.values[1], event.values[2])
             }
+            // Idle wallpaper runs at 1 fps; a shake/tilt wakes vsync
+            // frames immediately so the jelly never feels delayed.
+            if (visible && (math.shakeStrength > 0f || wiggle.active)) schedule()
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}

@@ -208,6 +208,32 @@ class WiggleEffectsTest {
                 kotlin.math.abs(WiggleSim.bendX(0.2f, 1f)))
         org.junit.Assert.assertEquals(0f, WiggleSim.bendY(0.92f, 1f), 0.001f)
     }
+    @org.junit.Test fun wiggleIsotropicAllDirections() {
+        // v2.5.7: painted area jellies in ALL directions regardless of
+        // stroke/shake axis. Horizontal impulse must produce clear
+        // vertical (up-down) motion, and vertical impulse clear
+        // horizontal motion — stroke direction never constrains axis.
+        fun peaks(dirX: Float, dirY: Float): Pair<Float, Float> {
+            val sim = WiggleSim(); sim.impulse(dirX, dirY, 0.9f)
+            var px = 0f; var py = 0f
+            repeat(60 * 3) { sim.step(1f / 60f, 0.82f)
+                px = maxOf(px, kotlin.math.abs(sim.posX))
+                py = maxOf(py, kotlin.math.abs(sim.posY)) }
+            return px to py
+        }
+        val (hx, hy) = peaks(1f, 0f)   // right-left stroke/shake
+        org.junit.Assert.assertTrue("horizontal peak $hx", hx > 0.3f)
+        org.junit.Assert.assertTrue("up-down must move too, hy=$hy hx=$hx", hy > hx * 0.35f)
+        val (vx, vy) = peaks(0f, 1f)   // up-down stroke/shake
+        org.junit.Assert.assertTrue("vertical peak $vy", vy > 0.3f)
+        org.junit.Assert.assertTrue("right-left must move too, vx=$vx vy=$vy", vx > vy * 0.35f)
+        // Still settles to exact rest (no perpetual cross-axis drift).
+        val sim = WiggleSim(); sim.impulse(1f, 0f, 0.9f)
+        repeat(60 * 6) { sim.step(1f / 60f, 0.82f) }
+        org.junit.Assert.assertEquals(0f, sim.posX, 0.01f)
+        org.junit.Assert.assertEquals(0f, sim.posY, 0.01f)
+        org.junit.Assert.assertFalse(sim.active)
+    }
     @org.junit.Test fun directionalShakeConsumedOnce() {
         val m = TiltMath()
         repeat(10) { m.onAccelerometer(0f, 9.81f, 0f) }

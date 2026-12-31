@@ -24,7 +24,9 @@ class LuminaApp : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         // Low memory: drop display caches instead of dying on next decode.
-        if (level >= TRIM_MEMORY_RUNNING_LOW) WallpaperStore.clearCaches()
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            WallpaperStore.clearCaches(); GalleryCards.clear()
+        }
     }
 }
 

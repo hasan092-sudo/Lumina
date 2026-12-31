@@ -358,4 +358,53 @@ class OneUiTest {
         WallpaperStore.customFile(context).delete()
         CrashGuard.clear(context)
     }
+
+    @Test fun launchStressCyclesAndIdleWallpaperFrames() {
+        // v2.5.7: enter 3-4 times / background+lock+re-enter / kill ->
+        // exits, then cannot enter at all. Stress the launch cycle:
+        // healthy launch, kill during launch, recorded crash + safe-mode
+        // heal persisted, repeated 10x — every cycle must end clean and
+        // the next launch must be normal (no alternating crash loop).
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = SettingsStore(context)
+        repeat(10) { cycle ->
+            CrashGuard.clear(context)
+            // Poisoned saved state (custom picture + wild crop).
+            store.save(LuminaSettings(wallpaperId = "custom", zoom = 2.5f,
+                wallpaperOffsetX = 0.4f, wallpaperOffsetY = -0.4f,
+                effectArea = 1, mediaRev = cycle.toLong()), sync = true)
+            assertTrue(!CrashGuard.consumeAtLaunch(context)) // healthy entry
+            CrashGuard.markLaunchOk(context)
+            // Background + lock + process kill during next launch:
+            assertTrue(!CrashGuard.consumeAtLaunch(context))
+            // (killed before markLaunchOk) -> next entry is safe mode.
+            assertTrue(CrashGuard.consumeAtLaunch(context))
+            // Safe-mode heal persisted (MainActivity): clean defaults.
+            store.save(store.load().copy(wallpaperId = "aurora",
+                wallpaperSource = 0, zoom = 1f, wallpaperOffsetX = 0f,
+                wallpaperOffsetY = 0f, effectArea = 1, enabled = false),
+                sync = true)
+            CrashGuard.markLaunchOk(context)
+            // Next entry normal, healed state, defaults preserved.
+            assertTrue(!CrashGuard.consumeAtLaunch(context))
+            CrashGuard.markLaunchOk(context)
+            val healed = store.load()
+            assertEquals("aurora", healed.wallpaperId)
+            assertEquals(0.65f, healed.refraction, 0.001f)       // video defaults
+            assertEquals(0.82f, healed.wiggleStrength, 0.001f)
+            assertEquals(0.82f, healed.wiggleBounciness, 0.001f)
+            WallpaperStore.clearCaches(); GalleryCards.clear()
+        }
+        CrashGuard.clear(context)
+        // Idle Wiggle wallpaper must NOT redraw at vsync forever
+        // (shared-process pressure -> system kill after lock cycles);
+        // active jelly still gets vsync frames.
+        val wiggle = LuminaSettings()
+        assertEquals(1000L, LiveWallpaperLogic.frameDelayMs(
+            wiggle, visible = true, wiggleActive = false))
+        assertEquals(0L, LiveWallpaperLogic.frameDelayMs(
+            wiggle, visible = true, wiggleActive = true))
+        assertEquals(-1L, LiveWallpaperLogic.frameDelayMs(
+            wiggle, visible = false, wiggleActive = true))
+    }
 }

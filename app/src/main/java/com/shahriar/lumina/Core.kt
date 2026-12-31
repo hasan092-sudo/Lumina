@@ -572,10 +572,18 @@ class WiggleSim {
         val targetX = if (pulling) pullX else tiltBendX.coerceIn(-0.35f, 0.35f)
         val targetY = if (pulling) pullY else tiltBendY.coerceIn(-0.35f, 0.35f)
         // Sub-step for stability at low frame rates.
+        // v2.5.7 isotropic jelly: axes are cross-coupled, so motion in one
+        // axis excites wobble in the other. A horizontal brush stroke (or a
+        // sideways shake) no longer moves ONLY right-left — the painted
+        // area jellies up-down too, and vice versa, like real jelly.
+        // Stroke direction never constrains the motion axis.
+        val coupling = 0.30f * omega * omega
         val steps = 2; val h = dt / steps
         repeat(steps) {
-            val ax = -omega * omega * (posX - targetX) - 2f * zeta * omega * velX
-            val ay = -omega * omega * (posY - targetY) - 2f * zeta * omega * velY
+            val ax = -omega * omega * (posX - targetX) - 2f * zeta * omega * velX +
+                coupling * (posY - targetY)
+            val ay = -omega * omega * (posY - targetY) - 2f * zeta * omega * velY +
+                coupling * (posX - targetX)
             velX += ax * h; velY += ay * h
             posX += velX * h; posY += velY * h
         }

@@ -112,9 +112,15 @@ fun LuminaShell(resumeTick: Int = 0, startInEditor: Boolean = false,
     // settings (an import saved while backgrounded must show up),
     // unless he is mid-edit with unapplied changes.
     LaunchedEffect(resumeTick) {
-        if (resumeTick > 0 && !inEditor) {
+        if (resumeTick > 0 && !inEditor && !safeMode) {
+            // Only adopt persisted settings when the picture actually
+            // changed while backgrounded; reloading + recomposing on
+            // every resume/lock cycle piled work onto re-entry.
             val fresh = store.load().wiggleOnly()
-            settings = fresh; applied = fresh
+            if (fresh.mediaRev != settings.mediaRev ||
+                fresh.wallpaperId != settings.wallpaperId) {
+                settings = fresh; applied = fresh
+            }
         }
     }
 
@@ -281,7 +287,19 @@ private fun PickPicture(settings: LuminaSettings, onPick: (LuminaSettings) -> Un
         BUILTIN_WALLPAPERS.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { wp ->
-                    val bmp = remember(wp.id) { GalleryCards.bitmap(context, wp.id) }
+                    // Thumbnails generate OFF the main thread: six
+                    // procedural bitmaps synchronously in first
+                    // composition made cold launch heavy exactly when
+                    // the wallpaper engine was also decoding.
+                    var bmp by remember(wp.id) {
+                        mutableStateOf(GalleryCards.peek(wp.id))
+                    }
+                    LaunchedEffect(wp.id) {
+                        if (bmp == null) bmp = kotlinx.coroutines.withContext(
+                            kotlinx.coroutines.Dispatchers.Default) {
+                            GalleryCards.bitmap(context, wp.id)
+                        }
+                    }
                     Box(Modifier.weight(1f).aspectRatio(0.52f)
                         .clip(RoundedCornerShape(18.dp))
                         .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
@@ -289,8 +307,10 @@ private fun PickPicture(settings: LuminaSettings, onPick: (LuminaSettings) -> Un
                             onPick(settings.copy(wallpaperId = wp.id, wallpaperSource = 0, effectArea = 1))
                         }
                         .semantics { contentDescription = "Picture ${wp.name}" }) {
-                        Image(bmp.asImageBitmap(), wp.name, contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize())
+                        bmp?.let {
+                            Image(it.asImageBitmap(), wp.name, contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize())
+                        }
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -543,8 +563,10 @@ private fun PillButton(label: String, desc: String, blue: Boolean = false,
 /** Small generated card art for the picture picker (original, on-device). */
 object GalleryCards {
     private val cache = HashMap<String, android.graphics.Bitmap>()
+    fun peek(id: String): android.graphics.Bitmap? = synchronized(cache) { cache[id] }
+    fun clear() = synchronized(cache) { cache.clear() }
     fun bitmap(context: android.content.Context, id: String): android.graphics.Bitmap =
-        cache.getOrPut(id) {
+        synchronized(cache) { cache.getOrPut(id) {
             runCatching {
                 WallpaperStore.generate(
                     BUILTIN_WALLPAPERS.firstOrNull { it.id == id } ?: BUILTIN_WALLPAPERS[0],
@@ -553,5 +575,5 @@ object GalleryCards {
                 android.graphics.Bitmap.createBitmap(2, 2,
                     android.graphics.Bitmap.Config.ARGB_8888)
             }
-        }
+        } }
 }

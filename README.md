@@ -5,6 +5,18 @@ OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects,
 plus the Samsung One UI lock-screen feature set, to any phone. All effects
 are original code; no copied assets or branding. No internet permission.
 
+## Layout (v2.5.7) — Wiggle jellies in all directions + relaunch fix
+Painted area moves up-down AND right-left regardless of brush-stroke
+direction (cross-coupled isotropic jelly spring; vertical mesh
+displacement no longer cancels at screen centre). Video-feel
+defaults preserved (refraction 65%, strength/bounciness 82%).
+Relaunch accumulation fixed: idle Wiggle wallpaper no longer
+redraws at vsync forever in the shared process (1 fps heartbeat,
+shake/touch wakes), engine prefs reloads coalesced (was ~60 per
+save), safe-mode healing persisted (no alternating crash loop),
+gallery thumbnails generate off the main thread, resume reload
+only on picture change. Stress-tested 10 launch/kill/heal cycles.
+
 ## Layout (v2.5.6) — sell-ready: video-feel defaults + crash-proof relaunch
 Default stretch/wobble tuned to Shahriar's OriginOS video: refraction
 65%, Wiggle strength 82%, bounciness 82%, ~1.56 Hz elastic

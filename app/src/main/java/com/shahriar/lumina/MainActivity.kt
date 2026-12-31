@@ -137,6 +137,19 @@ class MainActivity : ComponentActivity() {
         if (safeMode) {
             runCatching { TriggerControl.stop(this) }
             WallpaperStore.clearCaches()
+            // Persist the healing: safe mode used defaults only in
+            // memory, so the NEXT launch loaded the same poisoned
+            // saved state and crashed again (alternating crash /
+            // safe / crash — "after killing, can't enter at all").
+            // Reset picture/crop/area to clean defaults on disk
+            // (files kept, sliders kept); he re-picks his picture.
+            runCatching {
+                val store = SettingsStore(this)
+                store.save(store.load().copy(
+                    wallpaperId = "aurora", wallpaperSource = 0,
+                    zoom = 1f, wallpaperOffsetX = 0f, wallpaperOffsetY = 0f,
+                    effectArea = 1, enabled = false), sync = true)
+            }
         }
         runCatching { WindowCompat.setDecorFitsSystemWindows(window, false) }
         runCatching { Channels.ensure(this) }

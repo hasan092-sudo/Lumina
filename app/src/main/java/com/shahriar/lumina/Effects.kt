@@ -194,9 +194,13 @@ internal fun drawWiggleWallpaper(
             val weight = rawW * (if (weights != null) 0.8f + 0.2f * env else env)
             // Directional jelly shear, stronger mid-height, phase-shifted by row
             // so the photo ripples instead of translating rigidly.
-            val shear = 0.72f + 0.28f * sin(v * 3.14159f + wiggleX * 1.6f)
+            // Isotropic deformation (v2.5.7): both axes displace at full
+            // strength everywhere in the painted area. The old oy factor
+            // (0.72+0.28*cos(u*pi)) cancelled vertical motion at screen
+            // centre, so a right-to-left stroke only moved right-left.
+            val shear = 0.85f + 0.15f * sin(v * 3.14159f + wiggleX * 1.6f)
             var ox = wiggleX * maxDisp * weight * shear
-            var oy = wiggleY * maxDisp * 0.8f * weight * (0.72f + 0.28f * cos(u * 3.14159f))
+            var oy = wiggleY * maxDisp * weight * (0.85f + 0.15f * cos(u * 3.14159f))
             // Bubble bulge: push vertices away from the bubble centre.
             val du = u - bcx; val dv = (v - bcy) * 0.62f
             val dist2 = du * du + dv * dv
@@ -204,7 +208,7 @@ internal fun drawWiggleWallpaper(
                 kotlin.math.exp(-dist2 / 0.055f)
             val len = kotlin.math.sqrt(dist2) + 0.0001f
             ox += du / len * bulge
-            oy += dv / len * bulge * 0.8f
+            oy += dv / len * bulge
             // Squash-and-stretch around the centre (jelly volume feel).
             val squashX = 1f - wiggleY * 0.07f * weight + kotlin.math.abs(wiggleX) * 0.035f * weight
             val squashY = 1f + wiggleY * 0.05f * weight - kotlin.math.abs(wiggleX) * 0.035f * weight
