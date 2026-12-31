@@ -226,7 +226,8 @@ class UiTest {
             SheetScroll { EffectsTab(s, update = { s = it; saved = it },
                 scrollState = androidx.compose.foundation.ScrollState(0)) }
         } }
-        composeRule.onNodeWithText("Combinations").assertExists()
+        composeRule.onNodeWithText("Dynamic effects").assertExists()
+        composeRule.onNodeWithText("Effect area").assertExists()
         composeRule.onNodeWithContentDescription("Effect Waves").assertExists()
         composeRule.onNodeWithContentDescription("Effect Water Drop").assertExists()
         composeRule.onNodeWithContentDescription("Effect Liquid Glass").assertExists()
@@ -360,13 +361,13 @@ class UiTest {
             var s by remember { mutableStateOf(LuminaSettings(dynamicEffect = 0, tiltEnabled = false)) }
             if (!decorate) {
                 SheetScroll { EffectsTab(s, update = { s = it; saved = it },
-                    scrollState = androidx.compose.foundation.ScrollState(0)) }
+                    scrollState = androidx.compose.foundation.ScrollState(0),
+                    combinationsOnly = saved?.dynamicEffect != 4) }
             } else {
                 SheetScroll { DecorateTab(s, update = { s = it; saved = it },
                     scrollState = androidx.compose.foundation.ScrollState(0)) }
             }
         } }
-        composeRule.onNodeWithContentDescription("Panel tab Combinations").performClick()
         composeRule.onNodeWithContentDescription("Combination Wiggle Pop")
             .performScrollTo().performClick()
         assertEquals(4, saved?.dynamicEffect)
@@ -457,7 +458,7 @@ class UiTest {
         composeRule.onRoot().captureRoboImage(File(shotDir, "gallery.png"))
         composeRule.onAllNodesWithText("More themes").fetchSemanticsNodes().let { assertTrue(it.size >= 2) } // title + floating pill (video)
         listOf("Albums", "Wiggle", "Flip cards", "Glint", "Origin sticker",
-            "Colorful", "Film filter").forEach {
+            "Colorful photos", "Film filter").forEach {
             composeRule.onNodeWithContentDescription("Category $it").assertExists() }
         composeRule.onNodeWithText("OriginOS").assertExists()
         composeRule.onRoot().captureRoboImage(File(shotDir, "gallery.png"))

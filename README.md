@@ -5,6 +5,15 @@ OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects,
 plus the Samsung One UI lock-screen feature set, to any phone. All effects
 are original code; no copied assets or branding. No internet permission.
 
+## Layout (v2.3.0) — exactly the video, own additions removed
+
+Decoration panel shows ONLY Effect area | Dynamic effects; gallery is
+Albums/Wiggle/Flip cards/Glint/Origin sticker/Colorful photos/Film filter
++ OriginOS/Glowing flowers sections + More themes pill; no toggle pills,
+hints, search bar or ON/OFF pill in editor/gallery (opt-in clock/widget
+toggles live in the Clock panel; filters/stickers/pet/text live in the
+Wallpapers panel). Same tap → same panel, same slide/spring as video.
+
 ## Layout (v2.2.0) — dark reference-video arrangement, clean wallpaper, smooth animation
 
 **Wallpaper = clean picture + effect by default.** No clock, date, widgets,

@@ -395,6 +395,7 @@ fun EffectsTab(
     focusBrushSignal: Int = 0,
     editor: EditorState = remember { EditorState() },
     initialSub: Int = -1,
+    combinationsOnly: Boolean = false,
 ) {
     val context = LocalContext.current
     val holder = rememberMaskHolder(settings.wallpaperId)
@@ -407,10 +408,13 @@ fun EffectsTab(
 
     var sub by androidx.compose.runtime.saveable.rememberSaveable {
         androidx.compose.runtime.mutableIntStateOf(if (initialSub >= 0) initialSub else 1) }
+    // Video: Decoration panel has ONLY Effect area | Dynamic effects.
+    val tab = if (combinationsOnly) 0 else if (sub == 0) 2 else 1
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PanelTabs(listOf("Combinations", "Dynamic effects", "Effect area", "Decorate"), sub) { sub = it }
+        if (!combinationsOnly)
+            PanelTabs(listOf("Effect area", "Dynamic effects"), sub) { sub = it }
         // v2.2: tab content slides/fades with spring (was instant swap).
-        androidx.compose.animation.AnimatedContent(targetState = sub, label = "panelTab",
+        androidx.compose.animation.AnimatedContent(targetState = tab, label = "panelTab",
             transitionSpec = {
                 val dir = if (targetState >= initialState) 1 else -1
                 (androidx.compose.animation.slideInHorizontally(
@@ -579,9 +583,6 @@ fun EffectsTab(
                     }
                 }
             }
-        // Filters/Stickers/Pet/Text: own tab entry, never stacked under
-        // Dynamic effects (v2.1 recording fix).
-        if (s == 3) DecorateTab(settings, update, scrollState, editor = editor)
         }
         }
     }

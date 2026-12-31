@@ -199,17 +199,11 @@ private fun Gallery(settings: LuminaSettings, update: (LuminaSettings) -> Unit,
         Category("Glint", R.drawable.ic_spark, listOf(Color(0xFF7C3AED), Color(0xFFC4B5FD))) {
             ({ s: LuminaSettings -> s.copy(dynamicEffect = 5) }) to EditorPanel.Decoration },
         Category("Origin sticker", R.drawable.ic_sticker, listOf(Color(0xFFF59E0B), Color(0xFFFDE68A))) {
-            ({ s: LuminaSettings -> s }) to EditorPanel.Decorate },
-        Category("Colorful", R.drawable.ic_image, listOf(Color(0xFFDB2777), Color(0xFFF472B6))) {
-            ({ s: LuminaSettings -> s.copy(filterIndex = 2, filterIntensity = 0.9f) }) to EditorPanel.Decorate },
+            ({ s: LuminaSettings -> s }) to EditorPanel.Wallpapers },
+        Category("Colorful photos", R.drawable.ic_image, listOf(Color(0xFFDB2777), Color(0xFFF472B6))) {
+            ({ s: LuminaSettings -> s.copy(filterIndex = 2, filterIntensity = 0.9f) }) to EditorPanel.Wallpapers },
         Category("Film filter", R.drawable.ic_image, listOf(Color(0xFFBE185D), Color(0xFFF9A8D4))) {
-            ({ s: LuminaSettings -> s.copy(filterIndex = 1, filterIntensity = 0.85f) }) to EditorPanel.Decorate },
-        Category("Pet pals", R.drawable.ic_sticker, listOf(Color(0xFF0F766E), Color(0xFF5EEAD4))) {
-            ({ s: LuminaSettings -> s.copy(petEnabled = true) }) to EditorPanel.Decorate },
-        Category("Clock", R.drawable.ic_clock, listOf(Color(0xFF1D4ED8), Color(0xFF7DD3FC))) {
-            ({ s: LuminaSettings -> s }) to EditorPanel.Clock },
-        Category("Widgets", R.drawable.ic_tune, listOf(Color(0xFF6D28D9), Color(0xFFA78BFA))) {
-            ({ s: LuminaSettings -> s }) to EditorPanel.Widgets },
+            ({ s: LuminaSettings -> s.copy(filterIndex = 1, filterIntensity = 0.85f) }) to EditorPanel.Wallpapers },
     )
     Box(Modifier.fillMaxSize().background(Color.Black)) {
     Column(Modifier.fillMaxSize().statusBarsPadding()
@@ -221,14 +215,6 @@ private fun Gallery(settings: LuminaSettings, update: (LuminaSettings) -> Unit,
                     .padding(start = 8.dp, top = 6.dp))
             Text("More themes", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White,
                 modifier = Modifier.weight(1f))
-            // Effect on/off lives here (no extra tab in the video arrangement).
-            Text(if (settings.enabled) "ON" else "OFF", fontSize = 12.sp,
-                fontWeight = FontWeight.Bold, color = Color.White,
-                modifier = Modifier.clip(CircleShape)
-                    .background(if (settings.enabled) Color(0xFF15803D) else Color(0xFF2A2A36))
-                    .pressScale { onApplyDirect(settings.copy(enabled = !settings.enabled)) }
-                    .semantics { contentDescription = "Effect on off" }
-                    .padding(horizontal = 14.dp, vertical = 9.dp))
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
             .padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -263,26 +249,6 @@ private fun Gallery(settings: LuminaSettings, update: (LuminaSettings) -> Unit,
                 "rose" to "Rose Nebula", "forest" to "Emerald Mist")) { id ->
             onOpen({ it.copy(wallpaperId = id, wallpaperSource = 0,
                 dynamicEffect = LuminaSettings.EFFECT_GLOWING) }, EditorPanel.Decoration) }
-        GallerySection("Wiggle", "Touch and shake — the photo wobbles like jelly",
-            BUILTIN_WALLPAPERS.drop(2).take(4).map { it.id to it.name }) { id ->
-            onOpen({ it.copy(wallpaperId = id, wallpaperSource = 0, dynamicEffect = 4) },
-                EditorPanel.Decoration) }
-        GallerySection("Dynamic lock screen", "Your photos rotate on every wake",
-            listOf("flip" to "My album rotation")) {
-            onOpen({ it.copy(dynamicLock = true, wallpaperSource = 1) }, EditorPanel.Wallpapers) }
-        GallerySection("Photo ambient", "Time-of-day tone, rain, snow, sunshine",
-            listOf("rain" to "Rain", "snow" to "Snow", "sun" to "Sunshine")) { id ->
-            onOpen({ it.copy(ambientTone = true,
-                ambientWeather = when (id) { "rain" -> 1; "snow" -> 2; else -> 3 }) },
-                EditorPanel.Wallpapers) }
-        GallerySection("Generative wallpaper", "Created on your phone, no internet",
-            LuminaSettings.GENERATIVE_NAMES.mapIndexed { i, n -> "gen$i" to n }) { id ->
-            onOpen({ it.copy(wallpaperId = "generative", wallpaperSource = 0,
-                generativeTheme = id.removePrefix("gen").toInt()) }, EditorPanel.Wallpapers) }
-        GallerySection("Combinations", "Natural and Lights clock layouts, one tap",
-            Presets.ALL.take(4).map { it.name to it.name }) { name ->
-            val preset = Presets.ALL.first { it.name == name }
-            onOpen({ preset.apply(it) }, EditorPanel.Combinations) }
     }
     // Floating "More themes" pill at bottom (video).
     Text("More themes", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
@@ -349,7 +315,7 @@ private fun EditorScreen(
     val gesture = when {
         brushScreen || editor.brushing -> PreviewGesture.Brush
         editor.cropMode -> PreviewGesture.Crop
-        panel == EditorPanel.Decorate -> PreviewGesture.DecorateDrag
+        panel == EditorPanel.Decorate || panel == EditorPanel.Wallpapers -> PreviewGesture.DecorateDrag
         else -> PreviewGesture.None
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
@@ -495,49 +461,6 @@ private fun EditorScreen(
                     PillButton("Apply", "Apply wallpaper", blue = true) { onApply() }
                 }
             }
-            if (page == 0 && panel == null && !brushScreen && !settings.lockClock) Text(
-                "Phone's own clock runs here — tap to add Lumina clock",
-                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
-                    .padding(top = 56.dp).clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                    .pressScale { onPanel(EditorPanel.Clock) }
-                    .semantics { contentDescription = "Add Lumina lock clock" }
-                    .padding(horizontal = 14.dp, vertical = 9.dp))
-            // Home page: wallpaper is clean picture+effect; he can add
-            // clock/widgets/shortcuts/Now Bar later if he wants (v2.1).
-            if (page == 1 && panel == null && !brushScreen) Row(
-                Modifier.align(Alignment.TopCenter).statusBarsPadding()
-                    .padding(top = 56.dp).horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    Triple("Clock", settings.wallpaperClock) { v: Boolean ->
-                        update(settings.copy(wallpaperClock = v)) },
-                    Triple("Widgets", settings.wallpaperWidgets) { v: Boolean ->
-                        update(settings.copy(wallpaperWidgets = v,
-                            widgets = if (v && settings.widgets.isBlank()) "battery,date"
-                                else settings.widgets)) },
-                    Triple("Shortcuts", settings.wallpaperShortcuts) { v: Boolean ->
-                        update(settings.copy(wallpaperShortcuts = v,
-                            shortcuts = if (v) true else settings.shortcuts)) },
-                    Triple("Now Bar", settings.wallpaperNowBar) { v: Boolean ->
-                        update(settings.copy(wallpaperNowBar = v,
-                            nowBar = if (v) true else settings.nowBar)) },
-                ).forEach { (label, on, set) ->
-                    Text((if (on) "✓ " else "+ ") + label, fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (on) Color.White else Color(0xFFE5E7EB),
-                        modifier = Modifier.clip(CircleShape)
-                            .background(if (on) Color(0xFF2F6BFF)
-                                else Color.Black.copy(alpha = 0.45f))
-                            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                            .pressScale { set(!on) }
-                            .semantics { contentDescription = "Wallpaper $label toggle" }
-                            .padding(horizontal = 14.dp, vertical = 9.dp))
-                }
-            }
             // Eye preview bottom-centre (video).
             if (panel == null && !brushScreen) Box(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 152.dp)
@@ -629,7 +552,7 @@ private fun EditorScreen(
                             EditorPanel.Widgets -> "Add widgets"
                             EditorPanel.Shortcuts -> "Shortcuts"
                             EditorPanel.Aod -> "AOD"
-                            EditorPanel.Decorate -> "Decorate"
+                            EditorPanel.Decorate -> "Select wallpaper"
                         }, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White,
                             modifier = Modifier.align(Alignment.Center))
                         Box(Modifier.align(Alignment.CenterEnd).size(48.dp).clip(CircleShape)
@@ -648,10 +571,11 @@ private fun EditorScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         when (current) {
                             EditorPanel.Combinations -> EffectsTab(settings, update, scroll,
-                                editor = editor, initialSub = 0)
-                            EditorPanel.Wallpapers -> {
+                                editor = editor, combinationsOnly = true)
+                            EditorPanel.Wallpapers, EditorPanel.Decorate -> {
                                 WallpaperTools(settings, update)
                                 WallpaperTab(settings, update, scroll, editor = editor)
+                                DecorateTab(settings, update, scroll, editor = editor)
                             }
                             EditorPanel.Decoration ->
                                 EffectsTab(settings, update, scroll, editor = editor, initialSub = 1)
@@ -660,7 +584,6 @@ private fun EditorScreen(
                             EditorPanel.Widgets -> WidgetsPanel(settings, update)
                             EditorPanel.Shortcuts -> ShortcutsPanel(settings, update)
                             EditorPanel.Aod -> AodPanel(settings, update)
-                            EditorPanel.Decorate -> DecorateTab(settings, update, scroll, editor = editor)
                         }
                         Spacer(Modifier.height(10.dp))
                     }
@@ -711,8 +634,6 @@ private fun EditorButton(icon: Int, label: String, selected: Boolean, onClick: (
 private fun HomeIconsOverlay() {
     Column(Modifier.fillMaxSize().padding(start = 26.dp, end = 26.dp, top = 128.dp, bottom = 170.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Box(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
-            .background(Color.White.copy(alpha = 0.28f)))
         repeat(4) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 repeat(4) {
@@ -809,7 +730,20 @@ private fun ClockPanel(settings: LuminaSettings, update: (LuminaSettings) -> Uni
                 update(settings.copy(ambientWeather = if (it) 1 else 0)) }
         }
         2 -> ClockTab(settings, update, resumeTick, scroll, onResetAll, initialSub = 1)
-        else -> ClockTab(settings, update, resumeTick, scroll, onResetAll, initialSub = 2)
+        else -> {
+    SettingSwitch("Clock on wallpaper", "Off = clean picture only",
+        settings.wallpaperClock) { update(settings.copy(wallpaperClock = it)) }
+    SettingSwitch("Widgets on wallpaper", "Off = clean picture only",
+        settings.wallpaperWidgets) { update(settings.copy(wallpaperWidgets = it,
+            widgets = if (it && settings.widgets.isBlank()) "battery,date" else settings.widgets)) }
+    SettingSwitch("Shortcuts on wallpaper", "Off = clean picture only",
+        settings.wallpaperShortcuts) { update(settings.copy(wallpaperShortcuts = it,
+            shortcuts = if (it) true else settings.shortcuts)) }
+    SettingSwitch("Now Bar on wallpaper", "Off = clean picture only",
+        settings.wallpaperNowBar) { update(settings.copy(wallpaperNowBar = it,
+            nowBar = if (it) true else settings.nowBar)) }
+            ClockTab(settings, update, resumeTick, scroll, onResetAll, initialSub = 2)
+        }
     }
     if (sub == 1) {
         Text("Permissions and reset are in Glass → Permissions.", fontSize = 11.sp, color = Muted)
