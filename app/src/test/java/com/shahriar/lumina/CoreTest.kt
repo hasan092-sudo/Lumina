@@ -163,6 +163,35 @@ class WiggleEffectsTest {
         org.junit.Assert.assertEquals(0f, WiggleSim.envelope(0f, 0.5f), 0.001f)     // edges anchored
         org.junit.Assert.assertTrue(WiggleSim.envelope(0.5f, 0.5f) > 0.9f)
     }
+    @org.junit.Test fun wiggleForceProportionalMonotonic() {
+        // Gentle force = gentle jelly, hard force = strong jelly (his video).
+        fun peak(strength: Float): Float {
+            val sim = WiggleSim(); sim.impulse(1f, 0f, strength)
+            var pk = 0f
+            repeat(60 * 3) { sim.step(1f / 60f, 0.7f)
+                pk = maxOf(pk, kotlin.math.abs(sim.posX)) }
+            return pk
+        }
+        val gentle = peak(0.2f); val medium = peak(0.6f); val hard = peak(1.2f)
+        org.junit.Assert.assertTrue("gentle $gentle medium $medium hard $hard",
+            gentle < medium && medium < hard)
+        org.junit.Assert.assertTrue(gentle > 0.03f)   // gentle still moves a little
+        org.junit.Assert.assertTrue(hard > gentle * 3f)
+        // Sensor force mapping: harder shake -> larger strength, no floor.
+        fun shakeStrength(ax: Float, ay: Float, az: Float): Float {
+            val m = TiltMath(); repeat(10) { m.onAccelerometer(0f, 9.81f, 0f) }
+            m.onAccelerometer(ax, ay, az); return m.consumeShake()
+        }
+        val soft = shakeStrength(4f, 11f, 1f)
+        val strong = shakeStrength(16f, 16f, 10f)
+        org.junit.Assert.assertTrue("soft $soft strong $strong", strong > soft)
+        org.junit.Assert.assertTrue(soft < 0.5f)
+        // Tilt bend proportional to tilt angle, upright neutral.
+        org.junit.Assert.assertTrue(
+            kotlin.math.abs(WiggleSim.bendX(0.8f, 1f)) >
+                kotlin.math.abs(WiggleSim.bendX(0.2f, 1f)))
+        org.junit.Assert.assertEquals(0f, WiggleSim.bendY(0.92f, 1f), 0.001f)
+    }
     @org.junit.Test fun directionalShakeConsumedOnce() {
         val m = TiltMath()
         repeat(10) { m.onAccelerometer(0f, 9.81f, 0f) }

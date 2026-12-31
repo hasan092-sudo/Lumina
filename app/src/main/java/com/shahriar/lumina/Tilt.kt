@@ -105,8 +105,8 @@ fun rememberTilt(
                             math.shakeDirX, math.shakeDirY,
                             shake * snapshot.sensitivity.coerceIn(0.4f, 1.6f))
                     }
-                    val bendX = if (enabled) math.tiltX * 0.16f * snapshot.sensitivity else 0f
-                    val bendY = if (enabled) -math.tiltY * 0.10f * snapshot.sensitivity else 0f
+                    val bendX = if (enabled) WiggleSim.bendX(math.tiltX, snapshot.sensitivity) else 0f
+                    val bendY = if (enabled) WiggleSim.bendY(math.tiltY, snapshot.sensitivity) else 0f
                     snapshot.wiggle.step(dt, snapshot.bounciness, bendX, bendY)
                     // v2.2: publish phase EVERY frame (was gated to 33 ms =
                     // 30 fps effect motion while the panel slid at 60+).

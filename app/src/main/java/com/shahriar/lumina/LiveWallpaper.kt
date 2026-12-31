@@ -37,7 +37,7 @@ object LiveWallpaperLogic {
 
     /** Media identity: any change here must reload bitmaps in the engine. */
     fun mediaKey(s: LuminaSettings): String =
-        "${s.wallpaperId}:${s.wallpaperSource}:${s.flipCount}:${s.mediaRev}:${s.blur}"
+        "${s.wallpaperId}:${s.wallpaperSource}:${s.flipCount}:${s.mediaRev}:${s.blur}:${s.effectArea}"
 }
 
 /** True when Lumina is the currently-set live wallpaper. */
@@ -76,6 +76,8 @@ class LuminaWallpaperService : WallpaperService() {
         private var surfaceW = 0
         private var surfaceH = 0
         private var offsetX = 0.5f
+        private var touchStartX = 0f
+        private var touchStartY = 0f
 
         private val paints = GlassPaints()
         private val mesh = WiggleMesh()
@@ -144,7 +146,11 @@ class LuminaWallpaperService : WallpaperService() {
         override fun onSharedPreferenceChanged(sp: SharedPreferences?, key: String?) {
             // Editor saved something: apply live, no re-setting needed.
             settings = store.load()
+            // Brush mask edits save no settings key the mediaKey sees:
+            // always reload mask+weights so the wallpaper jellies exactly
+            // where he painted (v2.5, was stale until picture changed).
             if (LiveWallpaperLogic.mediaKey(settings) != loadedMediaKey) reloadMedia()
+            else reloadMask()
             if (visible) { setSensors(settings.tiltEnabled); draw() }
         }
 
@@ -157,6 +163,7 @@ class LuminaWallpaperService : WallpaperService() {
                 if (settings.dynamicLock && flipBitmaps.size > 1)
                     flipIndex = (flipIndex + 1) % flipBitmaps.size
                 if (LiveWallpaperLogic.mediaKey(settings) != loadedMediaKey) reloadMedia()
+                else reloadMask()
                 lastFrameNs = 0L
                 schedule()
             }
@@ -174,18 +181,40 @@ class LuminaWallpaperService : WallpaperService() {
         }
 
         override fun onTouchEvent(event: android.view.MotionEvent) {
-            // Wallpaper taps: bottom-corner shortcuts + Now Bar (Android
-            // may restrict background launches; lock overlay is the fallback).
-            if (event.action == android.view.MotionEvent.ACTION_UP &&
-                surfaceW > 0 && surfaceH > 0) {
+            // Touch the wallpaper: tap throws the jelly, drag pulls it,
+            // release springs back — same as the editor. Corner shortcuts
+            // only when he actually enabled them (clean wallpaper default).
+            if (surfaceW > 0 && surfaceH > 0) {
                 val fx = event.x / surfaceW; val fy = event.y / surfaceH
-                val ctx = this@LuminaWallpaperService
-                when {
-                    fy > 0.88f && fx < 0.28f -> Shortcuts.launch(ctx, settings.shortcutLeft)
-                    fy > 0.88f && fx > 0.72f -> Shortcuts.launch(ctx, settings.shortcutRight)
-                    fy in 0.80f..0.90f -> runCatching {
-                        ctx.startActivity(Intent(ctx, MainActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        touchStartX = event.x; touchStartY = event.y
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.x - touchStartX) / surfaceW
+                        val dy = (event.y - touchStartY) / surfaceH
+                        if (kotlin.math.hypot(dx, dy) > 0.02f)
+                            wiggle.setPull(dx * 1.7f, dy * 1.7f)
+                    }
+                    android.view.MotionEvent.ACTION_UP,
+                    android.view.MotionEvent.ACTION_CANCEL -> {
+                        val dx = (event.x - touchStartX) / surfaceW
+                        val dy = (event.y - touchStartY) / surfaceH
+                        if (kotlin.math.hypot(dx, dy) <= 0.02f) {
+                            wiggle.releasePull()
+                            wiggle.impulse(if (fx < 0.5f) 0.85f else -0.85f,
+                                if (fy < 0.5f) 0.5f else -0.5f, 0.9f)
+                            if (settings.wallpaperShortcuts) {
+                                val ctx = this@LuminaWallpaperService
+                                when {
+                                    fy > 0.88f && fx < 0.28f ->
+                                        Shortcuts.launch(ctx, settings.shortcutLeft)
+                                    fy > 0.88f && fx > 0.72f ->
+                                        Shortcuts.launch(ctx, settings.shortcutRight)
+                                }
+                            }
+                        } else wiggle.releasePull()
+                    }
                 }
             }
             super.onTouchEvent(event)
@@ -229,10 +258,7 @@ class LuminaWallpaperService : WallpaperService() {
             loadedMediaKey = LiveWallpaperLogic.mediaKey(settings)
             wallpaper = WallpaperStore.bitmap(ctx, settings)
             blurred = WallpaperStore.blurred(ctx, settings)
-            mask = if (settings.effectArea in 1..3 || settings.depthEnabled)
-                WallpaperStore.loadMask(ctx, settings.wallpaperId) else null
-            weights = if (mask != null && settings.effectArea in 1..3)
-                maskWeights(mask!!, mesh.cols, mesh.rows, settings.effectArea == 3) else null
+            reloadMask()
             flipBitmaps = if (settings.wallpaperSource == 1)
                 (0 until WallpaperStore.flipCount(ctx))
                     .mapNotNull { WallpaperStore.flipBitmap(ctx, it) }
@@ -241,6 +267,14 @@ class LuminaWallpaperService : WallpaperService() {
             if (flipIndex >= flipBitmaps.size) flipIndex = 0
             flipNextIndex = -1; flipProgress = 0f
             if (force) { /* first load */ }
+        }
+
+        private fun reloadMask() {
+            val ctx = this@LuminaWallpaperService
+            mask = if (settings.effectArea in 1..3 || settings.depthEnabled)
+                WallpaperStore.loadMask(ctx, settings.wallpaperId) else null
+            weights = if (mask != null && settings.effectArea in 1..3)
+                maskWeights(mask!!, mesh.cols, mesh.rows, settings.effectArea == 3) else null
         }
 
         private fun draw() {
@@ -258,9 +292,9 @@ class LuminaWallpaperService : WallpaperService() {
                 math.shakeDirX, math.shakeDirY,
                 shake * settings.tiltSensitivity.coerceIn(0.4f, 1.6f))
             val bendX = if (settings.tiltEnabled)
-                math.tiltX * 0.16f * settings.tiltSensitivity else 0f
+                WiggleSim.bendX(math.tiltX, settings.tiltSensitivity) else 0f
             val bendY = if (settings.tiltEnabled)
-                -math.tiltY * 0.10f * settings.tiltSensitivity else 0f
+                WiggleSim.bendY(math.tiltY, settings.tiltSensitivity) else 0f
             wiggle.step(dt, settings.wiggleBounciness, bendX, bendY)
             phase += dt
 

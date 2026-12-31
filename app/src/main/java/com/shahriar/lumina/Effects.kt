@@ -150,12 +150,15 @@ internal fun drawWiggleWallpaper(
     c: Canvas, mesh: WiggleMesh, bmp: Bitmap, w: Float, h: Float,
     zoom: Float, dx: Float, dy: Float, paint: Paint,
     wiggleX: Float, wiggleY: Float, strength: Float, weights: FloatArray?,
-    fitWhole: Boolean = false,
+    fitWhole: Boolean = false, refraction: Float = 0.5f,
 ) {
     val scale = (if (fitWhole) kotlin.math.min(w / bmp.width, h / bmp.height) else max(w / bmp.width, h / bmp.height)) * zoom
     val dw = bmp.width * scale; val dh = bmp.height * scale
     val left = (w - dw) / 2f + dx; val top = (h - dh) / 2f + dy
-    val maxDisp = WiggleSim.maxDisplacementPx(w, strength)
+    // Refraction slider visibly scales the jelly (was clock-only = dead
+    // in the picture+Wiggle scope).
+    val maxDisp = WiggleSim.maxDisplacementPx(w, strength) *
+        (0.55f + refraction.coerceIn(0f, 1f) * 0.9f)
     val mag = kotlin.math.sqrt(wiggleX * wiggleX + wiggleY * wiggleY)
     // Bubble centre drifts with the throw direction.
     val bcx = 0.5f + wiggleX * 0.18f; val bcy = 0.48f + wiggleY * 0.14f
@@ -164,8 +167,11 @@ internal fun drawWiggleWallpaper(
         val v = row.toFloat() / mesh.rows
         for (col in 0..mesh.cols) {
             val u = col.toFloat() / mesh.cols
+            val env = WiggleSim.envelope(u, v)
+            // Painted area: mask already localises, so envelope only
+            // softens (0.55..1) instead of killing edge-painted jelly.
             val weight = (weights?.get(row * (mesh.cols + 1) + col) ?: 1f) *
-                WiggleSim.envelope(u, v)
+                (if (weights != null) 0.55f + 0.45f * env else env)
             // Directional jelly shear, stronger mid-height, phase-shifted by row
             // so the photo ripples instead of translating rigidly.
             val shear = 0.72f + 0.28f * sin(v * 3.14159f + wiggleX * 1.6f)

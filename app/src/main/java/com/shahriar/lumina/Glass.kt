@@ -406,7 +406,7 @@ internal fun drawGlassScene(
                 if (settings.dynamicEffect == LuminaSettings.EFFECT_WIGGLE && !flipping) {
                     // TRUE Wiggle: the photo itself deforms through the mesh.
                     drawWiggleWallpaper(c, mesh, wallpaper, w, h, zoom, baseDx, baseDy,
-                        paints.bitmapPaint, wiggleX, wiggleY, settings.wiggleStrength, weights, Framing.fitsWhole(settings))
+                        paints.bitmapPaint, wiggleX, wiggleY, settings.wiggleStrength, weights, Framing.fitsWhole(settings), settings.refraction)
                 } else if (flipping && flipNext != null) {
                     drawFlipTransition(c, wallpaper, flipNext, w, h, zoom, baseDx, baseDy,
                         paints.bitmapPaint, flipProgress, flipDirection, settings.flipTransition,

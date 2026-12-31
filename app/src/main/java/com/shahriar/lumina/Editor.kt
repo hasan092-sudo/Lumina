@@ -61,8 +61,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -71,6 +73,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -88,30 +92,45 @@ import java.time.LocalDateTime
 /** What a finger drag on the full-screen canvas does right now. */
 enum class PreviewGesture { None, Crop, Brush, DecorateDrag }
 
-/** Brush mask holder: paints, erases, auto-saves on stroke end (no Apply). */
+/** Brush mask holder: paints, erases, auto-saves on stroke end (no Apply).
+ * v2.5: reused canvas/paint, thick round-cap line strokes (no per-point
+ * circle allocation), ONE version bump per stroke segment — the old code
+ * bumped version per interpolated point, recomposing the whole preview
+ * dozens of times per stroke (the "not smooth" jank). */
 class MaskHolder(val bitmap: Bitmap) {
     var version by mutableIntStateOf(0)
-    fun paint(fx: Float, fy: Float, brushSize: Float, eraser: Boolean) {
-        val canvas = AndroidCanvas(bitmap)
-        val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            if (eraser) xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-            else color = AndroidColor.WHITE
+    private val canvas = AndroidCanvas(bitmap)
+    private val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.STROKE
+        strokeCap = AndroidPaint.Cap.ROUND
+        strokeJoin = AndroidPaint.Join.ROUND
+    }
+    private fun setup(brushSize: Float, eraser: Boolean) {
+        paint.strokeWidth = MaskLogic.brushRadius(brushSize) * 2f
+        if (eraser) {
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+            paint.color = AndroidColor.TRANSPARENT
+        } else {
+            paint.xfermode = null
+            paint.color = AndroidColor.WHITE
         }
-        canvas.drawCircle(MaskLogic.toMaskX(fx), MaskLogic.toMaskY(fy),
-            MaskLogic.brushRadius(brushSize), paint)
+    }
+    fun paint(fx: Float, fy: Float, brushSize: Float, eraser: Boolean) {
+        setup(brushSize, eraser)
+        val x = MaskLogic.toMaskX(fx); val y = MaskLogic.toMaskY(fy)
+        canvas.drawLine(x, y, x + 0.01f, y, paint) // round cap = dot
         version++
     }
-    /** Paint a continuous stroke segment (drag events are sparse). */
+    /** Continuous stroke segment: one thick line, no gaps at speed. */
     fun paintLine(x0: Float, y0: Float, x1: Float, y1: Float,
                   brushSize: Float, eraser: Boolean) {
-        val steps = maxOf(1, (kotlin.math.hypot(x1 - x0, y1 - y0) * 60).toInt())
-        for (i in 0..steps) {
-            val t = i.toFloat() / steps
-            paint(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, brushSize, eraser)
-        }
+        setup(brushSize, eraser)
+        canvas.drawLine(MaskLogic.toMaskX(x0), MaskLogic.toMaskY(y0),
+            MaskLogic.toMaskX(x1), MaskLogic.toMaskY(y1), paint)
+        version++
     }
     fun clear() {
-        AndroidCanvas(bitmap).drawColor(AndroidColor.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        canvas.drawColor(AndroidColor.TRANSPARENT, PorterDuff.Mode.CLEAR)
         version++
     }
     fun coverage(): Float {
@@ -119,8 +138,12 @@ class MaskHolder(val bitmap: Bitmap) {
         bitmap.getPixels(px, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         return MaskLogic.coverage(px)
     }
-    fun save(context: Context, wallpaperId: String) =
-        WallpaperStore.saveMask(context, wallpaperId, bitmap)
+    fun save(context: Context, wallpaperId: String) {
+        // PNG encode off the UI thread (was a hitch at every stroke end);
+        // copy first so the next stroke can't race the encoder.
+        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return
+        Thread { WallpaperStore.saveMask(context, wallpaperId, copy) }.start()
+    }
 }
 
 @Composable
@@ -145,6 +168,7 @@ class EditorState {
  * photo fills the whole screen, glass clock/date overlaid, controls live
  * in the bottom toolbar + sheet. Gestures write through [update] at once.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun CanvasPreview(
     settings: LuminaSettings,
@@ -163,6 +187,15 @@ fun CanvasPreview(
 ) {
     val context = LocalContext.current
     val holder = maskHolder ?: rememberMaskHolder(settings.wallpaperId)
+    // v2.5 root-cause fix: pointerInput does NOT restart when brushSize /
+    // eraser change, so the gesture closure kept the values from when the
+    // brush screen opened — slider and eraser appeared dead. Read the
+    // LATEST values through updatedState inside every gesture callback.
+    val brushSizeNow by rememberUpdatedState(brushSize)
+    val eraserNow by rememberUpdatedState(eraser)
+    val settingsNow by rememberUpdatedState(settings)
+    val updateNow by rememberUpdatedState(update)
+    var brushCursor by remember { mutableStateOf<Offset?>(null) }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
@@ -183,37 +216,82 @@ fun CanvasPreview(
                 .onSizeChanged { previewSize = it }
                 .pointerInput(gesture, selectedSticker, onTapCanvas != null) {
                     when (gesture) {
-                        PreviewGesture.None -> if (onTapCanvas != null)
-                            detectTapGestures { onTapCanvas() }
+                        PreviewGesture.None -> if (onTapCanvas != null) {
+                            // Touch the picture: tap = throw the jelly,
+                            // drag = pull it, release = spring overshoot.
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val down = awaitPointerEvent(PointerEventPass.Initial)
+                                        .changes.firstOrNull { it.changedToDown() } ?: continue
+                                    val start = down.position; var last = start
+                                    var moved = 0f
+                                    while (true) {
+                                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!ch.pressed) break
+                                        moved = maxOf(moved, (ch.position - start).getDistance())
+                                        if (previewSize.width > 0 && moved > 12f)
+                                            tilt.pullWiggle(
+                                                (ch.position.x - start.x) / previewSize.width * 1.7f,
+                                                (ch.position.y - start.y) / previewSize.height * 1.7f)
+                                        last = ch.position
+                                    }
+                                    if (moved <= 12f) onTapCanvas() else tilt.releaseWiggle()
+                                }
+                            }
+                        }
                         PreviewGesture.Crop -> detectTransformGestures { _, pan, zoomChange, _ ->
-                            if (previewSize.width > 0) update(settings.copy(
+                            if (previewSize.width > 0) updateNow(settingsNow.copy(
                                 zoom = (settings.zoom * zoomChange).coerceIn(1f, 2f),
-                                wallpaperOffsetX = (settings.wallpaperOffsetX + pan.x / previewSize.width)
+                                wallpaperOffsetX = (settingsNow.wallpaperOffsetX + pan.x / previewSize.width)
                                     .coerceIn(-0.3f, 0.3f),
-                                wallpaperOffsetY = (settings.wallpaperOffsetY + pan.y / previewSize.height)
+                                wallpaperOffsetY = (settingsNow.wallpaperOffsetY + pan.y / previewSize.height)
                                     .coerceIn(-0.3f, 0.3f),
                             ))
                         }
                         PreviewGesture.Brush -> {
-                            var last: Offset? = null
-                            detectDragGestures(
-                                onDragStart = { pos ->
-                                    last = pos
+                            // No touch-slop delay: paint from the first
+                            // down, follow historical points, consume in
+                            // Initial pass so edges/sliders never steal it.
+                            // Brush size + eraser read live per segment, so
+                            // switching mid-session works immediately.
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val down = awaitPointerEvent(PointerEventPass.Initial)
+                                        .changes.firstOrNull { it.changedToDown() } ?: continue
+                                    down.consume()
+                                    brushCursor = down.position
+                                    var last = down.position
                                     if (previewSize.width > 0) holder.paint(
-                                        pos.x / previewSize.width, pos.y / previewSize.height,
-                                        brushSize, eraser)
-                                },
-                                onDragEnd = { last = null; holder.save(context, settings.wallpaperId) },
-                                onDragCancel = { last = null; holder.save(context, settings.wallpaperId) },
-                            ) { change, _ ->
-                                change.consume()
-                                if (previewSize.width > 0) {
-                                    val from = last ?: change.position
-                                    holder.paintLine(
-                                        from.x / previewSize.width, from.y / previewSize.height,
-                                        change.position.x / previewSize.width,
-                                        change.position.y / previewSize.height, brushSize, eraser)
-                                    last = change.position
+                                        last.x / previewSize.width,
+                                        last.y / previewSize.height,
+                                        brushSizeNow, eraserNow)
+                                    while (true) {
+                                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!ch.pressed) { ch.consume(); break }
+                                        if (previewSize.width > 0) {
+                                            for (h in ch.historical) {
+                                                holder.paintLine(
+                                                    last.x / previewSize.width,
+                                                    last.y / previewSize.height,
+                                                    h.position.x / previewSize.width,
+                                                    h.position.y / previewSize.height,
+                                                    brushSizeNow, eraserNow)
+                                                last = h.position
+                                            }
+                                            holder.paintLine(
+                                                last.x / previewSize.width,
+                                                last.y / previewSize.height,
+                                                ch.position.x / previewSize.width,
+                                                ch.position.y / previewSize.height,
+                                                brushSizeNow, eraserNow)
+                                        }
+                                        last = ch.position
+                                        brushCursor = last
+                                        ch.consume()
+                                    }
+                                    holder.save(context, settingsNow.wallpaperId)
                                 }
                             }
                         }
@@ -222,7 +300,7 @@ fun CanvasPreview(
                             if (previewSize.width > 0) {
                                 val fx = drag.x / previewSize.width
                                 val fy = drag.y / previewSize.height
-                                val list = StickerLogic.decode(settings.stickerData)
+                                val list = StickerLogic.decode(settingsNow.stickerData)
                                 when {
                                     selectedSticker in list.indices -> {
                                         val st = list[selectedSticker]
@@ -230,14 +308,14 @@ fun CanvasPreview(
                                         moved[selectedSticker] = st.copy(
                                             x = (st.x + fx).coerceIn(0.03f, 0.97f),
                                             y = (st.y + fy).coerceIn(0.03f, 0.97f))
-                                        update(settings.copy(stickerData = StickerLogic.encode(moved)))
+                                        updateNow(settingsNow.copy(stickerData = StickerLogic.encode(moved)))
                                     }
-                                    settings.petEnabled -> update(settings.copy(
-                                        petX = (settings.petX + fx).coerceIn(0.05f, 0.95f),
-                                        petY = (settings.petY + fy).coerceIn(0.05f, 0.95f)))
-                                    settings.customText.isNotBlank() -> update(settings.copy(
-                                        textX = (settings.textX + fx).coerceIn(0.05f, 0.95f),
-                                        textY = (settings.textY + fy).coerceIn(0.05f, 0.95f)))
+                                    settingsNow.petEnabled -> updateNow(settingsNow.copy(
+                                        petX = (settingsNow.petX + fx).coerceIn(0.05f, 0.95f),
+                                        petY = (settingsNow.petY + fy).coerceIn(0.05f, 0.95f)))
+                                    settingsNow.customText.isNotBlank() -> updateNow(settingsNow.copy(
+                                        textX = (settingsNow.textX + fx).coerceIn(0.05f, 0.95f),
+                                        textY = (settingsNow.textY + fy).coerceIn(0.05f, 0.95f)))
                                 }
                             }
                         }
@@ -245,7 +323,6 @@ fun CanvasPreview(
                 }
                 .semantics { contentDescription = "Live preview" },
         ) {
-            @Suppress("UNUSED_EXPRESSION") holder.version
             val videoMode = settings.wallpaperSource == 2 && WallpaperStore.hasVideo(context)
             if (videoMode) {
                 VideoWallpaper(Modifier.fillMaxSize(),
@@ -262,7 +339,7 @@ fun CanvasPreview(
                 mask = if (settings.effectArea in 1..3 || settings.depthEnabled) holder.bitmap else null,
                 // While brushing, don't recompute mask weights per stroke
                 // event (jank); they refresh when the brush screen closes.
-                maskVersion = if (gesture == PreviewGesture.Brush) 0 else holder.version,
+                maskVersion = if (gesture == PreviewGesture.Brush) 0 else holder.version, // read only when not brushing: no per-stroke recomposition
                 tiltSnapshot = tilt, flipState = flip,
                 videoMode = videoMode, hour = now.hour,
                 info = infoOverride ?: RealData.sceneInfo(context, settings),
@@ -282,14 +359,27 @@ fun CanvasPreview(
                 // the stale frame ("dagano jai na" — nothing appeared).
                 Canvas(Modifier.fillMaxSize()
                     .semantics { contentDescription = "Painted effect area" }) {
-                    @Suppress("UNUSED_EXPRESSION") holder.version
-                    val paint = AndroidPaint().apply {
+                            val paint = AndroidPaint().apply {
                         alpha = 120
                         colorFilter = android.graphics.PorterDuffColorFilter(
                             0xFF22D3EE.toInt(), PorterDuff.Mode.SRC_IN)
                     }
                     drawContext.canvas.nativeCanvas.drawBitmap(holder.bitmap, null,
                         android.graphics.RectF(0f, 0f, size.width, size.height), paint)
+                    // Brush-size preview ring at the finger (cyan = paint,
+                    // red = eraser): diameter tracks the slider live.
+                    val cursor = brushCursor
+                    if (cursor != null) {
+                        val r = MaskLogic.brushRadius(brushSizeNow) /
+                            MaskLogic.MASK_W * size.width
+                        drawCircle(
+                            color = if (eraserNow) Color(0xFFFF5252) else Color(0xFF22D3EE),
+                            radius = r, center = cursor,
+                            style = Stroke(width = 2.5f))
+                        drawCircle(
+                            color = if (eraserNow) Color(0x33FF5252) else Color(0x3322D3EE),
+                            radius = r, center = cursor)
+                    }
                 }
             }
             if (hint != null) {

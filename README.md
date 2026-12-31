@@ -5,6 +5,22 @@ OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects,
 plus the Samsung One UI lock-screen feature set, to any phone. All effects
 are original code; no copied assets or branding. No internet permission.
 
+## Layout (v2.5.0) — brush/eraser/effect fixes
+
+Eraser and brush-size now take effect immediately (stale gesture closure
+fixed), clear Brush | Eraser switch with live size-preview ring at the
+finger, no-slop stroke following with historical points, one version bump
+per segment (no per-point recomposition), mask PNG saved off-thread.
+Wiggle deformation stronger, painted area no longer envelope-killed,
+Refraction slider visibly scales the jelly, tap/drag-pull on the picture
+in editor AND on the live wallpaper, wallpaper reloads the brush mask on
+every settings change (was stale). Wiggle is force-proportional like his video: measured shake/gyro force
+maps to spring energy and deformation amplitude (gentle = gentle, hard =
+strong, no fixed-strength trigger), direction follows the throw, tilt
+bend proportional to tilt angle, settles naturally — same mapping in
+editor and wallpaper. Scope unchanged: picture + Wiggle only,
+clean wallpaper, phone's own clock.
+
 ## Layout (v2.4.0) — picture + Wiggle only (Shahriar's final scope)
 
 "Khali ami pic select korbo ar oikhane wiggle effect bosabo ar kisu na."

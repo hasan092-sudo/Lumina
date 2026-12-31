@@ -401,17 +401,22 @@ class TiltMath(private val smoothing: Float = 0.12f) {
         val magnitude = kotlin.math.sqrt(ax * ax + ay * ay + az * az)
         val jerk = kotlin.math.abs(magnitude - lastMagnitude)
         lastMagnitude = magnitude
-        // A real shake deviates strongly from gravity; gentle tilt does not.
-        val shake = ((kotlin.math.abs(magnitude - 9.81f) - 2.2f) / 9f).coerceIn(0f, 1f)
-        if (shake > 0f || jerk > 6f) {
-            impulseVelocity += max(shake, (jerk - 6f) / 18f) * 3.2f
+        // v2.5 force-proportional (his video): gentle shake = gentle jelly,
+        // hard shake = strong jelly. Strength is the measured force above
+        // gravity/jerk thresholds — NO fixed-strength floor/trigger.
+        val force = ((kotlin.math.abs(magnitude - 9.81f) - 1.2f) / 11f +
+            (jerk - 2.5f).coerceAtLeast(0f) / 30f).coerceIn(0f, 1.4f)
+        if (force > 0f) {
+            impulseVelocity += force * 3.2f
             // Direction the phone was thrown: acceleration delta in screen axes.
             val dx = ax - lastAx; val dy = -(ay - lastAy)
             val len = kotlin.math.sqrt(dx * dx + dy * dy)
-            if (len > 1.5f && shakeCooldown <= 0f) {
+            // A stronger follow-up within the cooldown replaces the weaker
+            // pending shake instead of being discarded.
+            if (len > 1.0f && (shakeCooldown <= 0f || force > shakeStrength)) {
                 shakeDirX = dx / len; shakeDirY = dy / len
-                shakeStrength = max(shake, (jerk - 6f) / 18f).coerceIn(0.25f, 1f)
-                shakeCooldown = 0.12f
+                shakeStrength = force
+                shakeCooldown = 0.10f
             }
         }
         lastAx = ax; lastAy = ay; lastAz = az
@@ -421,15 +426,17 @@ class TiltMath(private val smoothing: Float = 0.12f) {
 
     fun onGyroscope(rx: Float, ry: Float, rz: Float) {
         val spin = kotlin.math.sqrt(rx * rx + ry * ry + rz * rz)
-        if (spin > 2.6f) {
-            impulseVelocity += (spin - 2.6f) * 0.55f
-            if (shakeCooldown <= 0f && shakeStrength == 0f) {
+        // Force-proportional flick: faster spin = stronger jelly, no floor.
+        val force = ((spin - 1.8f) / 5f).coerceIn(0f, 1.4f)
+        if (force > 0f) {
+            impulseVelocity += force * 2.2f
+            if (shakeCooldown <= 0f || force > shakeStrength) {
                 // Rotation about Y = sideways flick; about X = up/down flick.
                 if (kotlin.math.abs(ry) >= kotlin.math.abs(rx)) {
                     shakeDirX = if (ry > 0) 1f else -1f; shakeDirY = 0f
                 } else { shakeDirX = 0f; shakeDirY = if (rx > 0) 1f else -1f }
-                shakeStrength = ((spin - 2.6f) / 4f).coerceIn(0.3f, 1f)
-                shakeCooldown = 0.12f
+                shakeStrength = force
+                shakeCooldown = 0.10f
             }
         }
     }
@@ -500,7 +507,7 @@ class WiggleSim {
 
     /** Throw the jelly: direction follows the shake, strength 0..1. */
     fun impulse(dirX: Float, dirY: Float, strength: Float) {
-        val s = strength.coerceIn(0f, 1.2f)
+        val s = strength.coerceIn(0f, 1.6f)
         velX += dirX * s * 7.5f
         velY += dirY * s * 7.5f
     }
@@ -539,7 +546,13 @@ class WiggleSim {
     /** Peak pixel displacement for a surface width at a strength setting. */
     companion object {
         fun maxDisplacementPx(widthPx: Float, strength: Float) =
-            widthPx * (0.012f + strength.coerceIn(0f, 1f) * 0.075f)
+            widthPx * (0.02f + strength.coerceIn(0f, 1f) * 0.11f) // v2.5: clearly perceptible jelly
+        /** Tilt bend targets, proportional to how far the phone is tilted
+         *  (upright = neutral). Same mapping in editor and wallpaper. */
+        fun bendX(tiltX: Float, sensitivity: Float) =
+            tiltX * 0.34f * sensitivity.coerceIn(0.4f, 1.6f)
+        fun bendY(tiltY: Float, sensitivity: Float) =
+            (0.92f - tiltY) * 0.28f * sensitivity.coerceIn(0.4f, 1.6f)
         /** Spatial envelope: edges stay anchored so no gaps open at borders. */
         fun envelope(u: Float, v: Float): Float {
             val ex = kotlin.math.sin(Math.PI.toFloat() * u.coerceIn(0f, 1f))

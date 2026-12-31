@@ -265,7 +265,27 @@ private fun WiggleEditor(
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingSlider("Brush size", "${(editor.brushSize * 100).toInt()}%",
                     editor.brushSize, 0.1f..1f, waveEnds = true) { editor.brushSize = it }
-                SettingSwitch("Eraser", "", editor.eraser) { editor.eraser = it }
+                // Clear Brush | Eraser switch: selected side is obvious,
+                // switching mid-session keeps the mask and applies at once.
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF12121C)).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(false to "Brush", true to "Eraser").forEach { (isEraser, label) ->
+                        val selected = editor.eraser == isEraser
+                        Box(Modifier.weight(1f).height(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) {
+                                if (isEraser) Color(0xFFFF5252) else Color(0xFF2F6BFF)
+                            } else Color.Transparent)
+                            .pressScale { editor.eraser = isEraser }
+                            .semantics { contentDescription = label },
+                            contentAlignment = Alignment.Center) {
+                            Text(label, fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) Color.White else Muted)
+                        }
+                    }
+                }
             }
         } else {
             // Decoration panel (video): tabs + one tile row + one slider.

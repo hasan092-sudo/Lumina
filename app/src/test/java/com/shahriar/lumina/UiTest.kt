@@ -547,4 +547,51 @@ class UiTest {
         composeRule.onRoot().captureRoboImage(File(shotDir, "lock-0642.png"))
     }
 
+
+    // v2.5: eraser + brush size + deformation proof.
+    @Test fun brushSizeAndEraserAndDeformation() {
+        fun fresh() = MaskHolder(android.graphics.Bitmap.createBitmap(
+            MaskLogic.MASK_W, MaskLogic.MASK_H, android.graphics.Bitmap.Config.ARGB_8888))
+        // Size takes effect: big brush covers far more than small.
+        val small = fresh(); small.paintLine(0.2f, 0.5f, 0.8f, 0.5f, 0.1f, eraser = false)
+        val big = fresh(); big.paintLine(0.2f, 0.5f, 0.8f, 0.5f, 1f, eraser = false)
+        assertTrue("big ${big.coverage()} vs small ${small.coverage()}",
+            big.coverage() > small.coverage() * 2.5f)
+        // Paint -> erase same stroke -> mask (nearly) empty.
+        big.paintLine(0.2f, 0.5f, 0.8f, 0.5f, 1f, eraser = true)
+        assertTrue("after erase ${big.coverage()}", big.coverage() < 0.005f)
+        // Deformation: painted centre vertices move, unpainted corners still.
+        val holder = fresh(); holder.paint(0.5f, 0.5f, 0.6f, eraser = false)
+        val weights = maskWeights(holder.bitmap, 20, 34)
+        val bmp = android.graphics.Bitmap.createBitmap(200, 400,
+            android.graphics.Bitmap.Config.ARGB_8888)
+        val mesh = WiggleMesh()
+        val canvas = android.graphics.Canvas(bmp)
+        drawWiggleWallpaper(canvas, mesh, bmp, 200f, 400f, 1f, 0f, 0f,
+            android.graphics.Paint(), wiggleX = 0.9f, wiggleY = -0.5f,
+            strength = 0.75f, weights = weights, refraction = 0.8f)
+        fun vert(col: Int, row: Int): Pair<Float, Float> {
+            val i = (row * 21 + col) * 2; return mesh.verts[i] to mesh.verts[i + 1]
+        }
+        val centre = vert(10, 17)
+        val centreDisp = kotlin.math.hypot(centre.first - 100f, centre.second - 200f)
+        val corner = vert(0, 0)
+        val cornerDisp = kotlin.math.hypot(corner.first - 0f, corner.second - 0f)
+        assertTrue("centre disp $centreDisp", centreDisp > 6f)
+        assertTrue("corner disp $cornerDisp", cornerDisp < centreDisp * 0.35f)
+    }
+
+    @Test fun brushEraserSwitchVisible() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { LuminaTheme { LuminaShell(startInEditor = true) } }
+        composeRule.mainClock.advanceTimeBy(4000)
+        composeRule.onNodeWithContentDescription("Effect area Custom").performClick()
+        composeRule.mainClock.advanceTimeBy(1500)
+        composeRule.onNodeWithContentDescription("Brush").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Eraser").assertIsDisplayed().performClick()
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.onNodeWithContentDescription("Brush").performClick()
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.onRoot().captureRoboImage(File(shotDir, "brush-eraser.png"))
+    }
 }
