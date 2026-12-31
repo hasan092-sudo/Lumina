@@ -5,6 +5,33 @@ OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects,
 plus the Samsung One UI lock-screen feature set, to any phone. All effects
 are original code; no copied assets or branding. No internet permission.
 
+## Layout (v2.5.6) — sell-ready: video-feel defaults + crash-proof relaunch
+Default stretch/wobble tuned to Shahriar's OriginOS video: refraction
+65%, Wiggle strength 82%, bounciness 82%, ~1.56 Hz elastic
+side-to-side oscillation with stronger squash-and-stretch, settling
+naturally; force-proportional preserved. Untouched old defaults
+upgrade once; changed sliders are respected.
+Recents-kill relaunch fixed: launch breadcrumb committed
+synchronously, app always starts clean on Select picture after
+process death, picture/blur decode off the main thread (placeholder
+first), wallpaper-engine decode no longer blocks the UI thread.
+Stress-tested: 12 mixed-size uploads with kill-restore between each.
+
+## Sell-ready summary
+**What it does:** pick any picture (any size — original stored
+byte-for-byte, same resolution/quality), brush the exact area,
+Wiggle jelly lives only there; shake/tilt hard = strong, gentle =
+gentle. Apply sets a real live wallpaper (home/lock/both via the
+system sheet). Clean picture only — no clock/widgets/shortcuts on
+the wallpaper; the phone's own lock clock keeps running.
+**How to use:** Your photo → tap Custom/Subject/Background and
+brush the area (or Full image) → Done → adjust Refraction/Wiggle
+strength if wanted → Apply → choose Home/Lock/Both.
+**Honest limits:** a normal app cannot replace the PIN/fingerprint
+lock or true AOD; effect area is brush-painted (no fake AI
+segmentation); video wallpaper shows a poster frame on the live
+wallpaper; shake/tilt feel and battery depend on the phone.
+
 ## Layout (v2.5.5) — cover-fit picture, painted-area-only Wiggle
 Picture covers the screen (no blur bands, pinch crop), mask cell-max
 sampling + no full-image fallback (painted area only jellies, rest

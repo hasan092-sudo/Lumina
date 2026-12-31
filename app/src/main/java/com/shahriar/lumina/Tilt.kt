@@ -26,7 +26,7 @@ class TiltSnapshot {
     var wiggleX by mutableFloatStateOf(0f) // jelly spring position, ~-1..1
     var wiggleY by mutableFloatStateOf(0f)
     val wiggle = WiggleSim()
-    var bounciness = 0.7f
+    var bounciness = 0.82f
     var sensitivity = 1f
     /** Wakes the frame loop from true idle (no polling, no battery cost). */
     val wake = kotlinx.coroutines.channels.Channel<Unit>(
@@ -48,7 +48,7 @@ class TiltSnapshot {
 fun rememberTilt(
     enabled: Boolean,
     animateEffect: Boolean,
-    wiggleBounciness: Float = 0.7f,
+    wiggleBounciness: Float = 0.82f,
     tiltSensitivity: Float = 1f,
 ): TiltSnapshot {
     val context = LocalContext.current

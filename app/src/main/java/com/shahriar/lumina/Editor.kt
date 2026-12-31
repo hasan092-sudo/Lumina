@@ -216,10 +216,7 @@ fun CanvasPreview(
     LaunchedEffect(Unit) {
         while (true) { now = LocalDateTime.now(); delay(ClockFormat.msToNextMinute(now)) }
     }
-    val wallpaper = remember(settings.wallpaperId, settings.mediaRev) { WallpaperStore.bitmap(context, settings) }
-    val blurStep = kotlin.math.round(settings.blur * 20f) / 20f
-    val blurred = remember(settings.wallpaperId, settings.mediaRev, blurStep) {
-        WallpaperStore.blurred(context, settings.copy(blur = blurStep)) }
+    val (wallpaper, blurred) = rememberDisplayBitmaps(settings)
     val tilt = rememberTilt(settings.tiltEnabled,
         settings.dynamicEffect in intArrayOf(1, 2, 3, 5, 6) || settings.petEnabled,
         settings.wiggleBounciness, settings.tiltSensitivity)

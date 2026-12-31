@@ -95,12 +95,15 @@ fun LuminaShell(resumeTick: Int = 0, startInEditor: Boolean = false,
     // First screen composed = healthy launch; clear the breadcrumb.
     LaunchedEffect(Unit) { CrashGuard.markLaunchOk(context) }
     var applied by remember { mutableStateOf(settings) }
-    var inEditor by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf(startInEditor) }
-    var brushScreen by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf(false) }
-    var tab by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableIntStateOf(0) } // 0 Effect area, 1 Dynamic effects
+    // NOT saveable: after recents-kill/process death the app always
+    // starts clean on Select picture. Restoring straight into the
+    // editor forced a cold huge-bitmap+mask load during first
+    // composition (with the wallpaper engine decoding in the same
+    // process) and the app died on re-entry. Rotation is handled by
+    // configChanges, so nothing is lost there.
+    var inEditor by remember { mutableStateOf(startInEditor) }
+    var brushScreen by remember { mutableStateOf(false) }
+    var tab by remember { mutableIntStateOf(0) } // 0 Effect area, 1 Dynamic effects
     val editor = remember { EditorState() }
     val holder = rememberMaskHolder(settings.wallpaperId, settings.mediaRev)
     var splashDone by remember { mutableStateOf(false) }

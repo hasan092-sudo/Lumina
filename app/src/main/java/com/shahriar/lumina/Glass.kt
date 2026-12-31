@@ -17,7 +17,12 @@ import android.graphics.Typeface
 import android.net.Uri
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.nativeCanvas
 import java.io.File
@@ -48,10 +53,10 @@ val BUILTIN_WALLPAPERS = listOf(
 )
 
 object WallpaperStore {
-    private var cacheKey: String? = null
-    private var cacheBitmap: Bitmap? = null
-    private var blurKey: String? = null
-    private var blurBitmap: Bitmap? = null
+    @Volatile private var cacheKey: String? = null
+    @Volatile private var cacheBitmap: Bitmap? = null
+    @Volatile private var blurKey: String? = null
+    @Volatile private var blurBitmap: Bitmap? = null
 
     fun customFile(context: Context) = File(context.filesDir, "wallpaper.jpg")
 
@@ -377,18 +382,31 @@ object WallpaperStore {
         } catch (e: Throwable) { false }
     }
 
-    @Synchronized
-    fun bitmap(context: Context, settings: LuminaSettings): Bitmap {
+    private fun cacheKeyFor(context: Context, settings: LuminaSettings): String {
         // mediaRev + length + mtime: a second import in the same
         // millisecond can never hit the previous picture's cache.
         val cf = customFile(context)
-        val key = settings.wallpaperId + ":" + settings.generativeTheme + ":" + settings.variation +
+        return settings.wallpaperId + ":" + settings.generativeTheme + ":" + settings.variation +
             ":" + settings.mediaRev +
             ":" + (if (settings.wallpaperId == "custom") "${cf.length()}:${cf.lastModified()}" else "0")
+    }
+
+    /** Cached display bitmap if already decoded, else null (no decode). */
+    fun peekCached(context: Context, settings: LuminaSettings): Bitmap? =
+        cacheBitmap?.takeIf { cacheKey == cacheKeyFor(context, settings) }
+
+    fun bitmap(context: Context, settings: LuminaSettings): Bitmap {
+        val key = cacheKeyFor(context, settings)
         cacheBitmap?.let { if (cacheKey == key) return it }
-        // Free the old display bitmaps BEFORE decoding the new one:
-        // holding both huge bitmaps (+blur) OOM-crashed repeat imports.
-        cacheBitmap = null; cacheKey = null; blurBitmap = null; blurKey = null
+        // Decode OUTSIDE the lock: the wallpaper engine decoding a huge
+        // picture must never block the UI thread (recents-kill relaunch
+        // with wallpaper running froze/died on this lock).
+        synchronized(this) {
+            cacheBitmap?.let { if (cacheKey == key) return it }
+            // Free the old display bitmaps BEFORE decoding the new one:
+            // holding both huge bitmaps (+blur) OOM-crashed repeat imports.
+            cacheBitmap = null; cacheKey = null; blurBitmap = null; blurKey = null
+        }
         var bmp = runCatching {
             when {
                 settings.wallpaperId == "generative" -> Generative.generate(settings.generativeTheme)
@@ -402,7 +420,7 @@ object WallpaperStore {
         }.getOrElse { generate(BUILTIN_WALLPAPERS[0]) }
         if (settings.variation > 0 && settings.wallpaperId != "custom")
             bmp = runCatching { hueShift(bmp, settings.variation * 45f) }.getOrDefault(bmp)
-        cacheKey = key; cacheBitmap = bmp; blurKey = null
+        synchronized(this) { cacheKey = key; cacheBitmap = bmp; blurKey = null }
         return bmp
     }
 
@@ -586,6 +604,34 @@ object WallpaperStore {
 }
 
 private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+/**
+ * Display bitmaps loaded OFF the main thread. Cold start after
+ * recents-kill used to decode the huge picture (+blur) inside first
+ * composition while the wallpaper engine decoded in the same process:
+ * freeze/OOM on re-entry. Placeholder shows instantly, picture swaps
+ * in when decoded; cached bitmaps return immediately.
+ */
+@Composable
+fun rememberDisplayBitmaps(settings: LuminaSettings): Pair<Bitmap, Bitmap> {
+    val context = LocalContext.current
+    val placeholder = remember {
+        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(0xFF14141F.toInt()) } }
+    val blurStep = kotlin.math.round(settings.blur * 20f) / 20f
+    val state by produceState(
+        initialValue = WallpaperStore.peekCached(context, settings)
+            ?.let { it to it } ?: (placeholder to placeholder),
+        settings.wallpaperId, settings.mediaRev, blurStep) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val bmp = WallpaperStore.bitmap(context, settings)
+                bmp to WallpaperStore.blurred(context, settings.copy(blur = blurStep))
+            }.getOrDefault(placeholder to placeholder)
+        }
+    }
+    return state
+}
 
 /**
  * The liquid-glass clock. progress 0 = black AOD, small white condensed clock;

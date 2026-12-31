@@ -206,8 +206,8 @@ internal fun drawWiggleWallpaper(
             ox += du / len * bulge
             oy += dv / len * bulge * 0.8f
             // Squash-and-stretch around the centre (jelly volume feel).
-            val squashX = 1f - wiggleY * 0.045f * weight
-            val squashY = 1f + wiggleY * 0.03f * weight - kotlin.math.abs(wiggleX) * 0.02f * weight
+            val squashX = 1f - wiggleY * 0.07f * weight + kotlin.math.abs(wiggleX) * 0.035f * weight
+            val squashY = 1f + wiggleY * 0.05f * weight - kotlin.math.abs(wiggleX) * 0.035f * weight
             val x = left + dw * (0.5f + (u - 0.5f) * squashX) + ox
             val y = top + dh * (0.5f + (v - 0.5f) * squashY) + oy
             mesh.verts[i++] = x; mesh.verts[i++] = y

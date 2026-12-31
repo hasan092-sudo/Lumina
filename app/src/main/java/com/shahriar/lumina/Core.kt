@@ -33,11 +33,11 @@ data class LuminaSettings(
     val wallpaperOffsetY: Float = 0f,
     val tiltEnabled: Boolean = true,
     val tiltSensitivity: Float = 1f,      // 0.3..2
-    val refraction: Float = 0.6f,         // 0..1 dynamic-effect refraction
+    val refraction: Float = 0.65f,         // 0..1 dynamic-effect refraction
     val dynamicEffect: Int = 4,           // 0 None,1 Water Drop,2 Waves,3 Liquid Glass,4 Wiggle,5 Glint,6 Glowing
     val effectArea: Int = 1,              // 0 Full image, 1 Custom, 2 Subject, 3 Background (brush mask)
-    val wiggleStrength: Float = 0.75f,    // 0..1 jelly deformation amount (obvious by default)
-    val wiggleBounciness: Float = 0.7f,   // 0..1, higher = more wobbles before settling
+    val wiggleStrength: Float = 0.82f,    // 0..1 jelly deformation amount (obvious by default)
+    val wiggleBounciness: Float = 0.82f,   // 0..1, higher = more wobbles before settling
     val glintIntensity: Float = 0.7f,     // 0..1 holographic sheen strength
     val glowSpeed: Float = 0.5f,          // 0..1 breathing speed
     val glowIntensity: Float = 0.7f,      // 0..1 breathing light strength
@@ -115,10 +115,10 @@ data class LuminaSettings(
             wallpaperOffsetX = f(wallpaperOffsetX, 0f, -0.4f, 0.4f),
             wallpaperOffsetY = f(wallpaperOffsetY, 0f, -0.4f, 0.4f),
             tiltSensitivity = f(tiltSensitivity, 1f, 0.3f, 2f),
-            refraction = f(refraction, 0.6f, 0f, 1f),
+            refraction = f(refraction, 0.65f, 0f, 1f),
             dynamicEffect = dynamicEffect.coerceIn(0, 6), effectArea = effectArea.coerceIn(0, 3),
-            wiggleStrength = f(wiggleStrength, 0.75f, 0f, 1f),
-            wiggleBounciness = f(wiggleBounciness, 0.7f, 0f, 1f),
+            wiggleStrength = f(wiggleStrength, 0.82f, 0f, 1f),
+            wiggleBounciness = f(wiggleBounciness, 0.82f, 0f, 1f),
             glintIntensity = f(glintIntensity, 0.7f, 0f, 1f),
             glowSpeed = f(glowSpeed, 0.5f, 0f, 1f), glowIntensity = f(glowIntensity, 0.7f, 0f, 1f),
             filterIndex = filterIndex.coerceIn(0, FILTER_NAMES.lastIndex),
@@ -195,6 +195,17 @@ class SettingsStore(context: Context) {
         var effect = prefs.getInt("dynamicEffect", LuminaSettings.EFFECT_WIGGLE)
         if (!migrated && effect == 0) effect = LuminaSettings.EFFECT_WIGGLE
         if (!migrated) prefs.edit().putBoolean("wiggleMigrated", true).apply()
+        // v2.5.6: video-feel defaults (stretch + side-to-side wobble).
+        // Untouched old defaults upgrade once; changed sliders respected.
+        var refraction = prefs.getFloat("refraction", 0.65f)
+        var wiggleStrength = prefs.getFloat("wiggleStrength", 0.82f)
+        var wiggleBounciness = prefs.getFloat("wiggleBounciness", 0.82f)
+        if (!prefs.getBoolean("wiggleFeelV256", false)) {
+            prefs.edit().putBoolean("wiggleFeelV256", true).apply()
+            if (refraction == 0.6f && wiggleStrength == 0.75f && wiggleBounciness == 0.7f) {
+                refraction = 0.65f; wiggleStrength = 0.82f; wiggleBounciness = 0.82f
+            }
+        }
         return LuminaSettings(
         enabled = prefs.getBoolean("enabled", false),
         wallpaperId = prefs.getString("wallpaperId", "aurora") ?: "aurora",
@@ -214,11 +225,11 @@ class SettingsStore(context: Context) {
         wallpaperOffsetX = prefs.getFloat("wpOffX", 0f), wallpaperOffsetY = prefs.getFloat("wpOffY", 0f),
         tiltEnabled = prefs.getBoolean("tiltEnabled", true),
         tiltSensitivity = prefs.getFloat("tiltSensitivity", 1f),
-        refraction = prefs.getFloat("refraction", 0.6f),
+        refraction = refraction,
         dynamicEffect = effect,
         effectArea = prefs.getInt("effectArea", 1),
-        wiggleStrength = prefs.getFloat("wiggleStrength", 0.75f),
-        wiggleBounciness = prefs.getFloat("wiggleBounciness", 0.7f),
+        wiggleStrength = wiggleStrength,
+        wiggleBounciness = wiggleBounciness,
         glintIntensity = prefs.getFloat("glintIntensity", 0.7f),
         glowSpeed = prefs.getFloat("glowSpeed", 0.5f),
         glowIntensity = prefs.getFloat("glowIntensity", 0.7f),
@@ -550,12 +561,13 @@ class WiggleSim {
 
     /**
      * Advance. [bounciness] 0..1 maps to damping ratio 0.42..0.07: at the
-     * 0.7 default the jelly visibly wobbles ~3 times. [tiltBendX/Y] is the
+     * 0.82 default the jelly stretches, wobbles side-to-side ~4 times and
+     * settles naturally, like Shahriar's OriginOS video. [tiltBendX/Y] is the
      * gentle continuous bend while the phone is held tilted.
      */
     fun step(dtSeconds: Float, bounciness: Float, tiltBendX: Float = 0f, tiltBendY: Float = 0f) {
         val dt = dtSeconds.coerceIn(0.001f, 0.033f)
-        val omega = 11f                       // ~1.75 Hz wobble, jelly-like
+        val omega = 9.8f                      // ~1.56 Hz elastic side-to-side wobble (video feel)
         val zeta = 0.42f - bounciness.coerceIn(0f, 1f) * 0.35f
         val targetX = if (pulling) pullX else tiltBendX.coerceIn(-0.35f, 0.35f)
         val targetY = if (pulling) pullY else tiltBendY.coerceIn(-0.35f, 0.35f)

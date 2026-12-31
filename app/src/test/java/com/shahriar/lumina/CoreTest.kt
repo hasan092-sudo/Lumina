@@ -171,6 +171,11 @@ class WiggleEffectsTest {
         org.junit.Assert.assertTrue(
             WiggleSim.maxDisplacementPx(1000f, 1f) > WiggleSim.maxDisplacementPx(1000f, 0.2f) * 2)
         org.junit.Assert.assertTrue(WiggleSim.maxDisplacementPx(1000f, 0.75f) > 55f) // obvious default
+        // v2.5.6 video-feel defaults: stretch + side-to-side wobble.
+        val d = LuminaSettings()
+        org.junit.Assert.assertEquals(0.65f, d.refraction, 0.001f)
+        org.junit.Assert.assertEquals(0.82f, d.wiggleStrength, 0.001f)
+        org.junit.Assert.assertEquals(0.82f, d.wiggleBounciness, 0.001f)
         org.junit.Assert.assertEquals(0f, WiggleSim.envelope(0f, 0.5f), 0.001f)     // edges anchored
         org.junit.Assert.assertTrue(WiggleSim.envelope(0.5f, 0.5f) > 0.9f)
     }

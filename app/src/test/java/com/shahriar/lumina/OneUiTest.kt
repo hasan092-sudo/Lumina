@@ -308,4 +308,54 @@ class OneUiTest {
         src.delete(); trunc.delete(); WallpaperStore.customFile(context).delete()
         context.filesDir.listFiles { f -> f.name.contains(".bad-") }?.forEach { it.delete() }
     }
+
+    @Test fun stressUploadsAndKillRestoreCycles() {
+        // Sell-ready stress: 12 uploads in a row (big/small/mixed),
+        // recents-kill simulated between uploads (fresh store load +
+        // self-heal + cold caches), wallpaper bitmap load each time.
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        fun makePic(name: String, w: Int, h: Int, color: Int): java.io.File {
+            val f = java.io.File(context.cacheDir, name)
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            b.eraseColor(color)
+            f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+            b.recycle(); return f
+        }
+        val pics = listOf(
+            makePic("stress-big.jpg", 4000, 3000, Color.rgb(200, 40, 40)),
+            makePic("stress-small.jpg", 320, 240, Color.rgb(40, 200, 40)),
+            makePic("stress-tall.jpg", 1080, 2400, Color.rgb(40, 40, 220)),
+            makePic("stress-wide.jpg", 3000, 1000, Color.rgb(220, 180, 30)))
+        var rev = 900000L
+        repeat(12) { i ->
+            val src = pics[i % pics.size]
+            assertTrue("upload $i", WallpaperStore.saveCustom(
+                context, android.net.Uri.fromFile(src)))
+            assertTrue("original byte-identical $i",
+                src.readBytes().contentEquals(
+                    WallpaperStore.customFile(context).readBytes()))
+            val next = PhotoApply.applied(SettingsStore(context).load())
+                .copy(mediaRev = ++rev, zoom = 1.4f,
+                    wallpaperOffsetX = 0.2f, wallpaperOffsetY = -0.15f)
+            SettingsStore(context).save(next, sync = true)
+            // Kill-restore: cold caches, fresh load, self-heal, decode.
+            WallpaperStore.clearCaches()
+            WallpaperStore.selfHeal(context)
+            val restored = SettingsStore(context).load()
+            assertEquals("custom", restored.wallpaperId)
+            assertTrue(restored.zoom.isFinite() &&
+                restored.wallpaperOffsetX.isFinite())
+            val disp = WallpaperStore.bitmap(context, restored)
+            assertTrue(disp.width in 1..1440 && disp.height in 1..2560)
+            assertTrue(WallpaperStore.blurred(context, restored).width > 0)
+            // Launch breadcrumb cycle never sticks in safe mode.
+            CrashGuard.clear(context)
+            assertTrue(!CrashGuard.consumeAtLaunch(context))
+            CrashGuard.markLaunchOk(context)
+            assertTrue(!CrashGuard.previousRunCrashed(context))
+        }
+        pics.forEach { it.delete() }
+        WallpaperStore.customFile(context).delete()
+        CrashGuard.clear(context)
+    }
 }

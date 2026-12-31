@@ -11,8 +11,8 @@ android {
         applicationId = "com.shahriar.lumina"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "2.5.5"
+        versionCode = 20
+        versionName = "2.5.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {

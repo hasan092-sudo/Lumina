@@ -169,8 +169,7 @@ fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home, safeMode: Boolean
 @Composable
 fun LivePreview(settings: LuminaSettings, modifier: Modifier = Modifier, replayKey: Any? = null) {
     val context = LocalContext.current
-    val wallpaper = remember(settings.wallpaperId, settings.mediaRev) { WallpaperStore.bitmap(context, settings) }
-    val blurred = remember(settings.wallpaperId, settings.mediaRev, settings.blur) { WallpaperStore.blurred(context, settings) }
+    val (wallpaper, blurred) = rememberDisplayBitmaps(settings)
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
         while (true) { now = LocalDateTime.now(); delay(ClockFormat.msToNextMinute(now)) }

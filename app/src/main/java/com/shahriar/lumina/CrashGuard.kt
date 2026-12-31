@@ -67,10 +67,12 @@ object CrashGuard {
         return safe
     }
 
-    /** First screen is up: this launch is healthy. */
+    /** First screen is up: this launch is healthy. Synchronous commit:
+     *  recents-kill right after opening must not leave a stale
+     *  "launching" breadcrumb that forces safe mode next time. */
     fun markLaunchOk(context: Context) {
         runCatching {
-            prefs(context).edit().putBoolean(KEY_LAUNCHING, false).apply()
+            prefs(context).edit().putBoolean(KEY_LAUNCHING, false).commit()
         }
     }
 
