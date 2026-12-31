@@ -159,9 +159,12 @@ class MaskHolder(val bitmap: Bitmap) {
 }
 
 @Composable
-fun rememberMaskHolder(wallpaperId: String): MaskHolder {
+fun rememberMaskHolder(wallpaperId: String, mediaRev: Long = 0L): MaskHolder {
     val context = LocalContext.current
-    return remember(wallpaperId) { MaskHolder(WallpaperStore.loadMask(context, wallpaperId)) }
+    // mediaRev in the key: a newly imported picture (same "custom" id)
+    // must not keep the previous picture's mask holder.
+    return remember(wallpaperId, mediaRev) {
+        MaskHolder(WallpaperStore.loadMask(context, wallpaperId)) }
 }
 
 /** Editor gesture state, hoisted to the shell so the full-screen canvas
@@ -371,6 +374,7 @@ fun CanvasPreview(
                 // the stale frame ("dagano jai na" — nothing appeared).
                 Canvas(Modifier.fillMaxSize()
                     .semantics { contentDescription = "Painted effect area" }) {
+                    @Suppress("UNUSED_EXPRESSION") holder.version // redraw per stroke
                             val paint = AndroidPaint().apply {
                         alpha = 120
                         colorFilter = android.graphics.PorterDuffColorFilter(

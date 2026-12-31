@@ -225,4 +225,85 @@ class OneUiTest {
         assertTrue(Presets.ALL.any { it.name == "Natural" })
         assertTrue(Presets.ALL.any { it.name == "Lights" })
     }
+
+    @Test fun secondLaunchSafeModeAndCorruptEverything() {
+        // v2.5.4: first launch OK, second cannot enter. Crash breadcrumb
+        // + launch-incomplete both force safe mode exactly once.
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        CrashGuard.clear(context)
+        assertTrue(!CrashGuard.consumeAtLaunch(context)) // clean first launch
+        CrashGuard.markLaunchOk(context)
+        assertTrue(!CrashGuard.consumeAtLaunch(context)) // healthy second launch
+        // Died during launch (never marked OK): next launch is safe.
+        assertTrue(CrashGuard.consumeAtLaunch(context))
+        CrashGuard.markLaunchOk(context)
+        // Recorded crash: safe once, then consumed.
+        context.getSharedPreferences("lumina_crash_guard",
+            android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("crashed", true).commit()
+        assertTrue(CrashGuard.previousRunCrashed(context))
+        assertTrue(CrashGuard.consumeAtLaunch(context))
+        CrashGuard.markLaunchOk(context)
+        assertTrue(!CrashGuard.consumeAtLaunch(context))
+        CrashGuard.markLaunchOk(context)
+        CrashGuard.clear(context)
+
+        // NaN/Infinity settings sanitise (coerceIn(NaN) used to stay NaN).
+        val nan = LuminaSettings(zoom = Float.NaN, dim = Float.POSITIVE_INFINITY,
+            wiggleStrength = Float.NaN, refraction = Float.NEGATIVE_INFINITY,
+            wallpaperId = "", mediaRev = -5).coerced()
+        assertTrue(nan.zoom.isFinite() && nan.dim.isFinite() &&
+            nan.wiggleStrength.isFinite() && nan.refraction.isFinite())
+        assertEquals("aurora", nan.wallpaperId)
+        assertEquals(0L, nan.mediaRev)
+        // NaN sensor input never poisons tilt/jelly.
+        val m = TiltMath(); m.onAccelerometer(Float.NaN, 9.81f, 0f)
+        m.onGyroscope(Float.NaN, 0f, 0f)
+        assertTrue(m.tiltX.isFinite() && m.impulse.isFinite())
+        val sim = WiggleSim(); sim.impulse(Float.NaN, 0f, 1f); sim.setPull(Float.NaN, 0f)
+        sim.step(0.016f, 0.7f)
+        assertTrue(sim.posX.isFinite() && sim.posY.isFinite())
+        // Corrupt huge header dimensions cannot loop sampleSize forever.
+        assertTrue(WallpaperStore.sampleSizeFor(Int.MAX_VALUE, Int.MAX_VALUE) <= 128)
+        assertEquals(1, WallpaperStore.sampleSizeFor(0, 0))
+        // Empty Custom mask = full-image fallback, not a dead effect.
+        val empty = Bitmap.createBitmap(MaskLogic.MASK_W, MaskLogic.MASK_H,
+            Bitmap.Config.ARGB_8888)
+        assertTrue(maskWeights(empty, 20, 34) == null)
+        assertTrue(maskWeights(empty, 20, 34, invert = true) != null)
+        // Truncated picture (valid header, cut body) refused on import,
+        // previous picture untouched; new picture clears old mask.
+        val src = java.io.File(context.cacheDir, "trunc-src.jpg")
+        val b = Bitmap.createBitmap(1600, 1200, Bitmap.Config.ARGB_8888)
+        b.eraseColor(Color.rgb(10, 200, 90))
+        src.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        b.recycle()
+        assertTrue(WallpaperStore.saveCustom(context, android.net.Uri.fromFile(src)))
+        WallpaperStore.maskFile(context, "custom").writeBytes(ByteArray(128) { 1 })
+        val trunc = java.io.File(context.cacheDir, "trunc.jpg")
+        trunc.writeBytes(src.readBytes().copyOf(400))
+        val before = WallpaperStore.customFile(context).readBytes()
+        assertTrue(!WallpaperStore.saveCustom(context, android.net.Uri.fromFile(trunc)))
+        assertTrue(before.contentEquals(WallpaperStore.customFile(context).readBytes()))
+        assertTrue(WallpaperStore.saveCustom(context, android.net.Uri.fromFile(src)))
+        assertTrue("new picture clears old mask",
+            !WallpaperStore.maskFile(context, "custom").exists())
+        // Poisoned everything at once: load + bitmap + blur + mask survive.
+        val prefs = context.getSharedPreferences("lumina",
+            android.content.Context.MODE_PRIVATE)
+        prefs.edit().putFloat("zoom", Float.NaN).putString("dim", "x")
+            .putInt("wallpaperId", 7).commit()
+        val loaded = SettingsStore(context).load()
+        assertTrue(loaded.zoom.isFinite())
+        prefs.edit().clear().commit()
+        WallpaperStore.customFile(context).writeBytes(ByteArray(65536) { 0x41 })
+        WallpaperStore.maskFile(context, "custom").writeBytes(ByteArray(65536) { 0x42 })
+        assertTrue(WallpaperStore.selfHeal(context))
+        assertTrue(WallpaperStore.bitmap(context,
+            LuminaSettings(wallpaperId = "custom", mediaRev = 313131L)).width > 0)
+        assertTrue(WallpaperStore.blurred(context,
+            LuminaSettings(wallpaperId = "custom", mediaRev = 313131L)).width > 0)
+        src.delete(); trunc.delete(); WallpaperStore.customFile(context).delete()
+        context.filesDir.listFiles { f -> f.name.contains(".bad-") }?.forEach { it.delete() }
+    }
 }

@@ -13,7 +13,7 @@ import org.robolectric.RuntimeEnvironment
 class WallpaperTest {
 
     @Test fun animatedEffectsNeedFrames() {
-        for (effect in intArrayOf(1, 2, 3, 5, 6)) {
+        for (effect in intArrayOf(1, 2, 3, 4, 5, 6)) {
             assertTrue("effect $effect",
                 LiveWallpaperLogic.needsAnimation(LuminaSettings(dynamicEffect = effect)))
         }

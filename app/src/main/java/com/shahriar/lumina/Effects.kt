@@ -152,6 +152,7 @@ internal fun drawWiggleWallpaper(
     wiggleX: Float, wiggleY: Float, strength: Float, weights: FloatArray?,
     fitWhole: Boolean = false, refraction: Float = 0.5f,
 ) {
+    if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return
     val scale = (if (fitWhole) kotlin.math.min(w / bmp.width, h / bmp.height) else max(w / bmp.width, h / bmp.height)) * zoom
     val dw = bmp.width * scale; val dh = bmp.height * scale
     val left = (w - dw) / 2f + dx; val top = (h - dh) / 2f + dy
@@ -197,7 +198,8 @@ internal fun drawWiggleWallpaper(
 }
 
 /** Per-vertex mask weights with feathered edges (blurred grid). */
-internal fun maskWeights(mask: Bitmap, cols: Int, rows: Int, invert: Boolean = false): FloatArray {
+internal fun maskWeights(mask: Bitmap, cols: Int, rows: Int, invert: Boolean = false): FloatArray? {
+    if (mask.isRecycled || mask.width <= 0 || mask.height <= 0) return null
     val px = IntArray(mask.width * mask.height)
     mask.getPixels(px, 0, mask.width, 0, 0, mask.width, mask.height)
     var weights = FloatArray((cols + 1) * (rows + 1))
@@ -207,6 +209,9 @@ internal fun maskWeights(mask: Bitmap, cols: Int, rows: Int, invert: Boolean = f
         val a = (px[my * mask.width + mx] ushr 24) / 255f
         weights[row * (cols + 1) + col] = if (invert) 1f - a else a
     }
+    // Nothing painted yet (Custom/Subject with empty mask): fall back to
+    // full-image Wiggle instead of a dead effect that never moves.
+    if (!invert && weights.max() < 0.02f) return null
     // Two box-blur passes over the grid = feathered falloff, no hard seams.
     repeat(2) {
         val src = weights; val dst = FloatArray(src.size)

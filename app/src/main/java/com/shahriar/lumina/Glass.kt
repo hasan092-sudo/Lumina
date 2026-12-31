@@ -55,6 +55,13 @@ object WallpaperStore {
 
     fun customFile(context: Context) = File(context.filesDir, "wallpaper.jpg")
 
+    /** Drop cached display bitmaps (low memory / safe mode). Refs only:
+     *  a surface may still be drawing them, so never recycle here. */
+    @Synchronized
+    fun clearCaches() {
+        cacheKey = null; cacheBitmap = null; blurKey = null; blurBitmap = null
+    }
+
     /** True if [file] is a decodable image (header + tiny decode). */
     internal fun isReadableImage(file: File): Boolean {
         if (!file.exists() || file.length() == 0L) return false
@@ -104,8 +111,15 @@ object WallpaperStore {
                 }.getOrDefault(false)
                 if (!ok) { f.delete(); healed = true }
             }
-            // Leftover import temps from killed processes.
+            // Leftover temps from killed processes — but ONLY stale ones:
+            // deleting a fresh .tmp killed an in-progress import/mask save
+            // when the wallpaper engine started mid-import.
+            val staleBefore = System.currentTimeMillis() - 10 * 60 * 1000L
             context.filesDir.listFiles { f -> f.name.contains(".tmp") }
+                ?.filter { it.lastModified() < staleBefore }
+                ?.forEach { it.delete() }
+            // Quarantined files must not accumulate forever.
+            context.filesDir.listFiles { f -> f.name.contains(".bad-") }
                 ?.forEach { it.delete() }
             if (healed) {
                 cacheKey = null; cacheBitmap = null; blurKey = null; blurBitmap = null
@@ -141,8 +155,11 @@ object WallpaperStore {
      * photo/video frame decoded full-size was an OOM crash on load. */
     /** Power-of-two sample so a [w]x[h] image decodes within the cap. */
     internal fun sampleSizeFor(w: Int, h: Int, maxW: Int = 1440, maxH: Int = 2560): Int {
+        if (w <= 0 || h <= 0) return 1
         var sample = 1
-        while (w / sample > maxW || h / sample > maxH) sample *= 2
+        // Cap: a corrupt header claiming gigantic dimensions must not
+        // overflow sample into a negative infinite loop.
+        while (sample < 128 && (w / sample > maxW || h / sample > maxH)) sample *= 2
         return sample
     }
 
@@ -183,7 +200,7 @@ object WallpaperStore {
             try {
                 val bmp = BitmapFactory.decodeFile(file.absolutePath,
                     BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-                return fitWithin(bmp, maxW, maxH)
+                return fitWithin(exifRotatedFile(file, bmp), maxW, maxH)
             } catch (e: OutOfMemoryError) { sample *= 2 }
             catch (e: Throwable) { return null }
         }
@@ -249,14 +266,18 @@ object WallpaperStore {
         return null
     }
 
+    @Synchronized
     fun saveMask(context: Context, wallpaperId: String, mask: Bitmap) {
         // Atomic: write temp then rename, so an interrupted/concurrent
         // save can never leave a truncated PNG that breaks next load.
         runCatching {
             val target = maskFile(context, wallpaperId)
-            val tmp = File(target.parentFile, target.name + ".tmp")
+            val tmp = File(target.parentFile,
+                target.name + "." + System.nanoTime() + ".tmp")
             FileOutputStream(tmp).use { mask.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true); tmp.delete() }
+            try {
+                if (!tmp.renameTo(target)) tmp.copyTo(target, overwrite = true)
+            } finally { tmp.delete() }
         }
     }
 
@@ -339,7 +360,13 @@ object WallpaperStore {
                     }.getOrDefault(false)
                     if (!ok) return false
                 }
+                // Header-only check accepted truncated files, which then
+                // poisoned every later launch. Tiny decode must succeed.
+                if (!isReadableImage(tmp)) return false
                 if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true) }
+                // A new picture must not inherit the previous picture's
+                // brush mask (Wiggle in the wrong place / nowhere).
+                runCatching { maskFile(context, "custom").delete() }
                 // Drop cached display bitmaps so the next decode is fresh
                 // and the old huge bitmap is freed before it (no recycle:
                 // preview/wallpaper may still be drawing it).
@@ -369,13 +396,12 @@ object WallpaperStore {
                     // Stored original is untouched; display decode is
                     // sampled to screen size and EXIF-rotated here.
                     decodeCapped(customFile(context))
-                        ?.let { exifRotatedFile(customFile(context), it) }
-                        ?.let { fitWithin(it) }
                         ?: generate(BUILTIN_WALLPAPERS[0])
                 else -> generate(BUILTIN_WALLPAPERS.firstOrNull { it.id == settings.wallpaperId } ?: BUILTIN_WALLPAPERS[0])
             }
         }.getOrElse { generate(BUILTIN_WALLPAPERS[0]) }
-        if (settings.variation > 0 && settings.wallpaperId != "custom") bmp = hueShift(bmp, settings.variation * 45f)
+        if (settings.variation > 0 && settings.wallpaperId != "custom")
+            bmp = runCatching { hueShift(bmp, settings.variation * 45f) }.getOrDefault(bmp)
         cacheKey = key; cacheBitmap = bmp; blurKey = null
         return bmp
     }
@@ -392,6 +418,12 @@ object WallpaperStore {
     @Synchronized
     fun blurred(context: Context, settings: LuminaSettings): Bitmap {
         val src = bitmap(context, settings)
+        // Blur failure (OOM) falls back to the picture itself, never crash:
+        // this runs in composition and in the wallpaper engine.
+        return runCatching { blurredUnsafe(src, settings) }.getOrDefault(src)
+    }
+
+    private fun blurredUnsafe(src: Bitmap, settings: LuminaSettings): Bitmap {
         val key = cacheKey + ":" + settings.blur
         blurBitmap?.let { if (blurKey == key) return it }
         val scale = 0.16f - settings.blur * 0.11f          // 0.16 .. 0.05
@@ -978,6 +1010,8 @@ private fun drawClockDigits(
 object Framing {
     fun rect(bw: Int, bh: Int, w: Float, h: Float, zoom: Float,
              dx: Float, dy: Float, fitWhole: Boolean): RectF {
+        if (bw <= 0 || bh <= 0 || w <= 0 || h <= 0 || !zoom.isFinite())
+            return RectF(0f, 0f, max(0f, w), max(0f, h))
         val scale = (if (fitWhole) min(w / bw, h / bh) else max(w / bw, h / bh)) * zoom
         val dw = bw * scale; val dh = bh * scale
         val left = (w - dw) / 2f + dx; val top = (h - dh) / 2f + dy
@@ -989,6 +1023,7 @@ object Framing {
 
 internal fun drawCover(c: Canvas, bmp: Bitmap, w: Float, h: Float, zoom: Float,
                        dx: Float, dy: Float, paint: Paint, fitWhole: Boolean = false) {
+    if (bmp.isRecycled) return
     c.drawBitmap(bmp, null, Framing.rect(bmp.width, bmp.height, w, h, zoom, dx, dy, fitWhole), paint)
 }
 

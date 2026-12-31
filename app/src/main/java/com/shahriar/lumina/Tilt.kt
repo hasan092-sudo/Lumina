@@ -35,7 +35,7 @@ class TiltSnapshot {
     fun testWiggle() { wiggle.testImpulse(); wake.trySend(Unit) }
     /** Touch-drag pulls the jelly; release springs back with overshoot. */
     fun pullWiggle(x: Float, y: Float) { wiggle.setPull(x, y); wake.trySend(Unit) }
-    fun releaseWiggle() = wiggle.releasePull()
+    fun releaseWiggle() { wiggle.releasePull(); wake.trySend(Unit) }
 }
 
 /**

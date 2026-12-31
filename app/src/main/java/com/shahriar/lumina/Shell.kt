@@ -73,20 +73,31 @@ enum class EditorPanel { Combinations, Wallpapers, Decoration, Depth, Clock, Wid
 
 @Composable
 fun LuminaShell(resumeTick: Int = 0, startInEditor: Boolean = false,
-                startPanel: EditorPanel? = null, startPage: Int = 0) {
+                startPanel: EditorPanel? = null, startPage: Int = 0,
+                safeMode: Boolean = false) {
     val context = LocalContext.current
     // Self-heal poisoned saved picture/mask before anything loads it.
+    // Safe mode (previous run crashed): defaults only, saved media and
+    // settings are not loaded at all, so launch cannot die the same way.
     val store = remember {
-        runCatching { WallpaperStore.selfHeal(context) }
+        if (!safeMode) runCatching { WallpaperStore.selfHeal(context) }
         SettingsStore(context)
     }
-    var settings by remember { mutableStateOf(store.load().wiggleOnly()) }
+    var settings by remember {
+        mutableStateOf(
+            (if (safeMode) LuminaSettings() else store.load()).wiggleOnly())
+    }
+    // First screen composed = healthy launch; clear the breadcrumb.
+    LaunchedEffect(Unit) { CrashGuard.markLaunchOk(context) }
     var applied by remember { mutableStateOf(settings) }
-    var inEditor by remember { mutableStateOf(startInEditor) }
-    var brushScreen by remember { mutableStateOf(false) }
-    var tab by remember { mutableIntStateOf(0) } // 0 Effect area, 1 Dynamic effects
+    var inEditor by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(startInEditor) }
+    var brushScreen by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(false) }
+    var tab by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableIntStateOf(0) } // 0 Effect area, 1 Dynamic effects
     val editor = remember { EditorState() }
-    val holder = rememberMaskHolder(settings.wallpaperId)
+    val holder = rememberMaskHolder(settings.wallpaperId, settings.mediaRev)
     var splashDone by remember { mutableStateOf(false) }
 
     // Returning from background / process death: reload persisted
@@ -103,8 +114,9 @@ fun LuminaShell(resumeTick: Int = 0, startInEditor: Boolean = false,
     fun cancel() { settings = applied; brushScreen = false; editor.brushing = false; inEditor = false }
     fun apply() {
         val next = settings.wiggleOnly().copy(enabled = true)
-        applied = next; settings = next; store.save(next)
-        runCatching { TriggerControl.start(context) }
+        applied = next; settings = next; store.save(next, sync = true)
+        // Picture+Wiggle scope: phone's own clock runs, no trigger service.
+        runCatching { TriggerControl.stop(context) }
         brushScreen = false; editor.brushing = false; inEditor = false
         runCatching { context.startActivity(setAsWallpaperIntent(context)) }
             .onFailure {
@@ -127,7 +139,10 @@ fun LuminaShell(resumeTick: Int = 0, startInEditor: Boolean = false,
             }) { editorOpen ->
             if (!editorOpen) {
                 PickPicture(settings) { next ->
-                    update(next); tab = 0; inEditor = true
+                    // Import is already persisted: Cancel must not revert
+                    // to a previous picture that no longer exists on disk.
+                    update(next); applied = next.wiggleOnly()
+                    tab = 0; inEditor = true
                 }
             } else {
                 WiggleEditor(settings, ::update, editor, holder, tab,
@@ -149,6 +164,8 @@ private fun LuminaSettings.wiggleOnly() = copy(
     widgets = "", nowBar = false, shortcuts = false,
     stickerData = "", petEnabled = false, customText = "",
     filterIndex = 0, frameShape = 0, ambientWeather = 0, variation = 0,
+    // Picture exactly as given: no legacy dim/zoom/crop darkening it.
+    dim = 0f, zoom = 1f, wallpaperOffsetX = 0f, wallpaperOffsetY = 0f,
     depthEnabled = effectArea == 2,
 ).coerced()
 
@@ -173,11 +190,12 @@ private fun PickPicture(settings: LuminaSettings, onPick: (LuminaSettings) -> Un
             importing = true
             val appContext = context.applicationContext
             Thread {
+              try {
                 val ok = WallpaperStore.saveCustom(appContext, uri)
                 val next = if (ok) {
                     val store = SettingsStore(appContext)
                     PhotoApply.applied(store.load()).also {
-                        store.save(it)
+                        store.save(it, sync = true)
                         // Warm the display cache off-thread so tapping
                         // into the editor never decodes huge on UI thread.
                         runCatching { WallpaperStore.bitmap(appContext, it) }
@@ -191,6 +209,16 @@ private fun PickPicture(settings: LuminaSettings, onPick: (LuminaSettings) -> Un
                         "Could not load that picture. Try another one.",
                         Toast.LENGTH_LONG).show()
                 }
+              } catch (t: Throwable) {
+                // A dead import thread must never leave importing stuck
+                // true, silently refusing every later picture.
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    importing = false
+                    Toast.makeText(appContext,
+                        "Could not load that picture. Try another one.",
+                        Toast.LENGTH_LONG).show()
+                }
+              }
             }.start()
         }
     }
@@ -211,8 +239,14 @@ private fun PickPicture(settings: LuminaSettings, onPick: (LuminaSettings) -> Un
         Row(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(20.dp))
             .background(LuminaDesign.AccentGradient)
             .pressScale {
-                photoPicker.launch(PickVisualMediaRequest(
-                    ActivityResultContracts.PickVisualMedia.ImageOnly))
+                if (!importing) runCatching {
+                    photoPicker.launch(PickVisualMediaRequest(
+                        ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }.onFailure {
+                    Toast.makeText(context,
+                        "Your phone did not open the picture picker.",
+                        Toast.LENGTH_LONG).show()
+                }
             }
             .semantics { contentDescription = "Your photo" }
             .padding(horizontal = 20.dp),
@@ -446,8 +480,13 @@ object GalleryCards {
     private val cache = HashMap<String, android.graphics.Bitmap>()
     fun bitmap(context: android.content.Context, id: String): android.graphics.Bitmap =
         cache.getOrPut(id) {
-            WallpaperStore.generate(
-                BUILTIN_WALLPAPERS.firstOrNull { it.id == id } ?: BUILTIN_WALLPAPERS[0],
-                208, 400)
+            runCatching {
+                WallpaperStore.generate(
+                    BUILTIN_WALLPAPERS.firstOrNull { it.id == id } ?: BUILTIN_WALLPAPERS[0],
+                    208, 400)
+            }.getOrElse {
+                android.graphics.Bitmap.createBitmap(2, 2,
+                    android.graphics.Bitmap.Config.ARGB_8888)
+            }
         }
 }

@@ -5,6 +5,18 @@ OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects,
 plus the Samsung One UI lock-screen feature set, to any phone. All effects
 are original code; no copied assets or branding. No internet permission.
 
+## Layout (v2.5.4) — second-launch crash fix + full bug hunt
+
+Crash breadcrumb + safe mode: if the previous run crashed or died
+during launch, the next launch starts with default settings, saved
+media not loaded, trigger service stopped — the app always opens.
+Sticky foreground service no longer runs in picture+Wiggle scope
+(phone's own clock) and cannot crash-loop the process. NaN/Infinity
+settings and sensor values sanitised, truncated pictures refused on
+import, new picture clears old mask, empty Custom mask falls back to
+full-image Wiggle, wallpaper engine callbacks isolated, mask reload
+only on file change, low-memory cache drop, backup restore disabled.
+
 ## Layout (v2.5.3) — repeat-upload / background-resume fix
 
 Second/tenth picture uploads always work, including after leaving the

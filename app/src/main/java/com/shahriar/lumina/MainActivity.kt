@@ -130,9 +130,17 @@ class MainActivity : ComponentActivity() {
     private val resumeTick = mutableIntStateOf(0)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        // Crash breadcrumb: if the previous run crashed or died during
+        // launch, start safe (defaults, no saved media, service stopped)
+        // so the app always opens on the second launch.
+        val safeMode = CrashGuard.consumeAtLaunch(this)
+        if (safeMode) {
+            runCatching { TriggerControl.stop(this) }
+            WallpaperStore.clearCaches()
+        }
+        runCatching { WindowCompat.setDecorFitsSystemWindows(window, false) }
         runCatching { Channels.ensure(this) }
-        setContent { LuminaTheme { LuminaApp(resumeTick.intValue) } }
+        setContent { LuminaTheme { LuminaApp(resumeTick.intValue, safeMode = safeMode) } }
     }
     override fun onResume() { super.onResume(); resumeTick.intValue++ }
 }
@@ -142,7 +150,7 @@ class MainActivity : ComponentActivity() {
  * swipe-back from BOTH edges + system back walk the visit history.
  */
 @Composable
-fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home) {
+fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home, safeMode: Boolean = false) {
     // v2.0: video arrangement — gallery home, editor on card/category tap.
     // initialTab (tests/deep links) opens the editor on the mapped panel.
     val startPanel = when (initialTab) {
@@ -152,7 +160,8 @@ fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home) {
         Tab.Decorate -> EditorPanel.Decorate
         Tab.Clock -> EditorPanel.Clock
     }
-    LuminaShell(resumeTick, startInEditor = initialTab != Tab.Home, startPanel = startPanel)
+    LuminaShell(resumeTick, startInEditor = initialTab != Tab.Home, startPanel = startPanel,
+        safeMode = safeMode)
 }
 
 /* ---------------- shared pieces ---------------- */

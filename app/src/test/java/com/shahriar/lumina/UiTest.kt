@@ -530,7 +530,7 @@ class UiTest {
         holder.paint(0.5f, 0.5f, 0.8f, eraser = false)
         val inv = maskWeights(bmp, 20, 34, invert = true)
         val normal = maskWeights(bmp, 20, 34)
-        assertTrue(inv[17 * 21 + 10] < normal[17 * 21 + 10])
+        assertTrue(inv!![17 * 21 + 10] < normal!![17 * 21 + 10])
     }
 
     @Test fun lockClockDigitsNoOverlapScreenshot() {

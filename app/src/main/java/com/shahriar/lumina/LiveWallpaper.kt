@@ -20,7 +20,9 @@ import java.time.LocalDateTime
 object LiveWallpaperLogic {
     /** Effects that need continuous frames; others redraw on change/minute. */
     fun needsAnimation(s: LuminaSettings): Boolean =
-        s.dynamicEffect in intArrayOf(1, 2, 3, 5, 6) || s.petEnabled ||
+        // Wiggle (4) included: with tilt off, touch/shake jelly still
+        // needs frames — it used to freeze on the wallpaper.
+        s.dynamicEffect in intArrayOf(1, 2, 3, 4, 5, 6) || s.petEnabled ||
             s.wallpaperSource == 1 || s.tiltEnabled
 
     /** Frame interval: 0 = vsync-paced (Choreographer, display refresh
@@ -71,7 +73,14 @@ class LuminaWallpaperService : WallpaperService() {
         private val handler = Handler(Looper.getMainLooper())
         private val store = SettingsStore(this@LuminaWallpaperService)
         private val prefs = getSharedPreferences("lumina", Context.MODE_PRIVATE)
-        private var settings = store.load()
+        private var settings = loadSettings()
+
+        /** Crash breadcrumb present: render built-in art, never saved
+         *  media, so an engine crash loop breaks itself. */
+        private fun loadSettings(): LuminaSettings =
+            if (CrashGuard.previousRunCrashed(this@LuminaWallpaperService))
+                LuminaSettings()
+            else runCatching { store.load() }.getOrDefault(LuminaSettings())
         private var visible = false
         private var surfaceW = 0
         private var surfaceH = 0
@@ -132,16 +141,19 @@ class LuminaWallpaperService : WallpaperService() {
 
         override fun onCreate(holder: SurfaceHolder) {
             super.onCreate(holder)
-            runCatching { WallpaperStore.selfHeal(this@LuminaWallpaperService) }
-            settings = store.load()
-            prefs.registerOnSharedPreferenceChangeListener(this)
-            reloadMedia(force = true)
+            runCatching {
+                if (!CrashGuard.previousRunCrashed(this@LuminaWallpaperService))
+                    WallpaperStore.selfHeal(this@LuminaWallpaperService)
+                settings = loadSettings()
+                prefs.registerOnSharedPreferenceChangeListener(this)
+                reloadMedia(force = true)
+            }
         }
 
         override fun onDestroy() {
-            unschedule()
-            prefs.unregisterOnSharedPreferenceChangeListener(this)
-            setSensors(false)
+            runCatching { unschedule() }
+            runCatching { prefs.unregisterOnSharedPreferenceChangeListener(this) }
+            runCatching { setSensors(false) }
             super.onDestroy()
         }
 
@@ -151,7 +163,7 @@ class LuminaWallpaperService : WallpaperService() {
 
         private fun onPrefsChanged() {
             // Editor saved something: apply live, no re-setting needed.
-            settings = store.load()
+            settings = loadSettings()
             // Brush mask edits save no settings key the mediaKey sees:
             // always reload mask+weights so the wallpaper jellies exactly
             // where he painted (v2.5, was stale until picture changed).
@@ -162,22 +174,28 @@ class LuminaWallpaperService : WallpaperService() {
 
         override fun onVisibilityChanged(isVisible: Boolean) {
             visible = isVisible
-            unschedule()
-            setSensors(isVisible && settings.tiltEnabled)
-            if (isVisible) {
-                settings = store.load()
-                if (settings.dynamicLock && flipBitmaps.size > 1)
-                    flipIndex = (flipIndex + 1) % flipBitmaps.size
-                if (LiveWallpaperLogic.mediaKey(settings) != loadedMediaKey) reloadMedia()
-                else reloadMask()
-                lastFrameNs = 0L
-                schedule()
+            runCatching {
+                unschedule()
+                setSensors(isVisible && settings.tiltEnabled)
+                if (isVisible) {
+                    settings = loadSettings()
+                    if (settings.dynamicLock && flipBitmaps.size > 1)
+                        flipIndex = (flipIndex + 1) % flipBitmaps.size
+                    if (LiveWallpaperLogic.mediaKey(settings) != loadedMediaKey) reloadMedia()
+                    else reloadMask()
+                    lastFrameNs = 0L
+                    schedule()
+                }
             }
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
             surfaceW = w; surfaceH = h
             if (visible) draw()
+        }
+
+        override fun onSurfaceCreated(holder: SurfaceHolder) {
+            runCatching { super.onSurfaceCreated(holder) }
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
@@ -187,6 +205,11 @@ class LuminaWallpaperService : WallpaperService() {
         }
 
         override fun onTouchEvent(event: android.view.MotionEvent) {
+            runCatching { onTouchUnsafe(event) }
+            super.onTouchEvent(event)
+        }
+
+        private fun onTouchUnsafe(event: android.view.MotionEvent) {
             // Touch the wallpaper: tap throws the jelly, drag pulls it,
             // release springs back — same as the editor. Corner shortcuts
             // only when he actually enabled them (clean wallpaper default).
@@ -223,14 +246,13 @@ class LuminaWallpaperService : WallpaperService() {
                     }
                 }
             }
-            super.onTouchEvent(event)
         }
 
         override fun onOffsetsChanged(
             xOffset: Float, yOffset: Float, xStep: Float, yStep: Float,
             xPixels: Int, yPixels: Int,
         ) {
-            offsetX = xOffset
+            offsetX = if (xOffset.isFinite()) xOffset else 0.5f
             if (visible) draw()
         }
 
@@ -252,6 +274,10 @@ class LuminaWallpaperService : WallpaperService() {
 
         override fun onSensorChanged(event: SensorEvent) {
             if (event.values.size < 3) return
+            runCatching { onSensorUnsafe(event) }
+        }
+
+        private fun onSensorUnsafe(event: SensorEvent) {
             when (event.sensor.type) {
                 Sensor.TYPE_ACCELEROMETER ->
                     math.onAccelerometer(event.values[0], event.values[1], event.values[2])
@@ -263,6 +289,10 @@ class LuminaWallpaperService : WallpaperService() {
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
         private fun reloadMedia(force: Boolean = false) {
+            runCatching { reloadMediaUnsafe(force) }
+        }
+
+        private fun reloadMediaUnsafe(force: Boolean = false) {
             val ctx = this@LuminaWallpaperService
             loadedMediaKey = LiveWallpaperLogic.mediaKey(settings)
             wallpaper = WallpaperStore.bitmap(ctx, settings)
@@ -278,12 +308,25 @@ class LuminaWallpaperService : WallpaperService() {
             if (force) { /* first load */ }
         }
 
-        private fun reloadMask() {
-            val ctx = this@LuminaWallpaperService
-            mask = if (settings.effectArea in 1..3 || settings.depthEnabled)
-                WallpaperStore.loadMask(ctx, settings.wallpaperId) else null
-            weights = if (mask != null && settings.effectArea in 1..3)
-                maskWeights(mask!!, mesh.cols, mesh.rows, settings.effectArea == 3) else null
+        private var maskStamp = ""
+        private fun reloadMask(force: Boolean = false) {
+            runCatching {
+                val ctx = this@LuminaWallpaperService
+                if (settings.effectArea !in 1..3 && !settings.depthEnabled) {
+                    mask = null; weights = null; maskStamp = ""; return
+                }
+                // Every prefs key change used to re-decode the mask PNG +
+                // weights (slider drags = dozens). Only when file changed.
+                val f = WallpaperStore.maskFile(ctx, settings.wallpaperId)
+                val stamp = "${settings.wallpaperId}:${settings.effectArea}:" +
+                    "${f.length()}:${f.lastModified()}"
+                if (!force && stamp == maskStamp && mask != null) return
+                maskStamp = stamp
+                mask = WallpaperStore.loadMask(ctx, settings.wallpaperId)
+                weights = if (settings.effectArea in 1..3)
+                    maskWeights(mask!!, mesh.cols, mesh.rows,
+                        settings.effectArea == 3) else null
+            }
         }
 
         private fun draw() {

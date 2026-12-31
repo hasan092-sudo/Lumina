@@ -99,43 +99,55 @@ data class LuminaSettings(
     /** Lock overlay only launches when he opted into Lumina lock chrome. */
     val lockChromeOn: Boolean
         get() = lockClock || widgets.isNotBlank() || nowBar || shortcuts
-    fun coerced() = copy(
-        zoom = zoom.coerceIn(1f, 2f), dim = dim.coerceIn(0f, 0.7f),
-        clockSize = clockSize.coerceIn(0.7f, 1.12f),
-        glassOpacity = glassOpacity.coerceIn(0.1f, 0.9f),
-        glassBrightness = glassBrightness.coerceIn(0f, 1f),
-        blur = blur.coerceIn(0f, 1f), tintIndex = tintIndex.coerceIn(0, TINTS.lastIndex),
-        animSpeed = animSpeed.coerceIn(0.6f, 1.6f),
-        clockX = 0f, clockY = 0f, // fixed designed position, always centred
-        wallpaperOffsetX = wallpaperOffsetX.coerceIn(-0.3f, 0.3f),
-        wallpaperOffsetY = wallpaperOffsetY.coerceIn(-0.3f, 0.3f),
-        tiltSensitivity = tiltSensitivity.coerceIn(0.3f, 2f),
-        refraction = refraction.coerceIn(0f, 1f),
-        dynamicEffect = dynamicEffect.coerceIn(0, 6), effectArea = effectArea.coerceIn(0, 3),
-        wiggleStrength = wiggleStrength.coerceIn(0f, 1f),
-        wiggleBounciness = wiggleBounciness.coerceIn(0f, 1f),
-        glintIntensity = glintIntensity.coerceIn(0f, 1f),
-        glowSpeed = glowSpeed.coerceIn(0f, 1f), glowIntensity = glowIntensity.coerceIn(0f, 1f),
-        filterIndex = filterIndex.coerceIn(0, FILTER_NAMES.lastIndex),
-        filterIntensity = filterIntensity.coerceIn(0f, 1f),
-        wallpaperSource = wallpaperSource.coerceIn(0, 2),
-        flipTransition = flipTransition.coerceIn(0, 3), flipCount = flipCount.coerceIn(0, 4),
-        petType = petType.coerceIn(0, 2), petX = petX.coerceIn(0.05f, 0.95f), petY = petY.coerceIn(0.05f, 0.95f),
-        customText = customText.take(40), textStyle = textStyle.coerceIn(0, 3),
-        textSize = textSize.coerceIn(0f, 1f), textColorIndex = textColorIndex.coerceIn(0, TEXT_COLORS.lastIndex),
-        textX = textX.coerceIn(0.05f, 0.95f), textY = textY.coerceIn(0.05f, 0.95f),
-        aodStyle = aodStyle.coerceIn(0, 2),
-        clockStyle = clockStyle.coerceIn(0, 5), clockFont = clockFont.coerceIn(0, 3),
-        clockWeight = clockWeight.coerceIn(0f, 1f),
-        clockColorIndex = clockColorIndex.coerceIn(0, 7),
-        clockTransparency = clockTransparency.coerceIn(0f, 0.8f),
-        shortcutLeft = shortcutLeft.coerceIn(0, SHORTCUT_NAMES.lastIndex),
-        shortcutRight = shortcutRight.coerceIn(0, SHORTCUT_NAMES.lastIndex),
-        frameShape = frameShape.coerceIn(0, 3), frameColorIndex = frameColorIndex.coerceIn(0, 5),
-        variation = variation.coerceIn(0, 3), ambientWeather = ambientWeather.coerceIn(0, 3),
-        generativeTheme = generativeTheme.coerceIn(0, GENERATIVE_NAMES.lastIndex),
-        notifStyle = notifStyle.coerceIn(0, 3), materialStyle = materialStyle.coerceIn(0, 2),
-    )
+    fun coerced(): LuminaSettings {
+        // Corrupt prefs can hold NaN/Infinity: coerceIn(NaN) stays NaN and
+        // NaN sliders/draw crash Compose. Every float is sanitised first.
+        fun f(v: Float, d: Float, lo: Float, hi: Float) =
+            (if (v.isFinite()) v else d).coerceIn(lo, hi)
+        return copy(
+            zoom = f(zoom, 1f, 1f, 2f), dim = f(dim, 0f, 0f, 0.7f),
+            clockSize = f(clockSize, 1f, 0.7f, 1.12f),
+            glassOpacity = f(glassOpacity, 0.42f, 0.1f, 0.9f),
+            glassBrightness = f(glassBrightness, 0.65f, 0f, 1f),
+            blur = f(blur, 0.7f, 0f, 1f), tintIndex = tintIndex.coerceIn(0, TINTS.lastIndex),
+            animSpeed = f(animSpeed, 1f, 0.6f, 1.6f),
+            clockX = 0f, clockY = 0f,
+            wallpaperOffsetX = f(wallpaperOffsetX, 0f, -0.3f, 0.3f),
+            wallpaperOffsetY = f(wallpaperOffsetY, 0f, -0.3f, 0.3f),
+            tiltSensitivity = f(tiltSensitivity, 1f, 0.3f, 2f),
+            refraction = f(refraction, 0.6f, 0f, 1f),
+            dynamicEffect = dynamicEffect.coerceIn(0, 6), effectArea = effectArea.coerceIn(0, 3),
+            wiggleStrength = f(wiggleStrength, 0.75f, 0f, 1f),
+            wiggleBounciness = f(wiggleBounciness, 0.7f, 0f, 1f),
+            glintIntensity = f(glintIntensity, 0.7f, 0f, 1f),
+            glowSpeed = f(glowSpeed, 0.5f, 0f, 1f), glowIntensity = f(glowIntensity, 0.7f, 0f, 1f),
+            filterIndex = filterIndex.coerceIn(0, FILTER_NAMES.lastIndex),
+            filterIntensity = f(filterIntensity, 0.8f, 0f, 1f),
+            wallpaperSource = wallpaperSource.coerceIn(0, 2),
+            flipTransition = flipTransition.coerceIn(0, 3), flipCount = flipCount.coerceIn(0, 4),
+            petType = petType.coerceIn(0, 2),
+            petX = f(petX, 0.78f, 0.05f, 0.95f), petY = f(petY, 0.72f, 0.05f, 0.95f),
+            customText = customText.take(40), textStyle = textStyle.coerceIn(0, 3),
+            textSize = f(textSize, 0.5f, 0f, 1f),
+            textColorIndex = textColorIndex.coerceIn(0, TEXT_COLORS.lastIndex),
+            textX = f(textX, 0.5f, 0.05f, 0.95f), textY = f(textY, 0.62f, 0.05f, 0.95f),
+            aodStyle = aodStyle.coerceIn(0, 2),
+            clockStyle = clockStyle.coerceIn(0, 5), clockFont = clockFont.coerceIn(0, 3),
+            clockWeight = f(clockWeight, 0.7f, 0f, 1f),
+            clockColorIndex = clockColorIndex.coerceIn(0, 7),
+            clockTransparency = f(clockTransparency, 0f, 0f, 0.8f),
+            shortcutLeft = shortcutLeft.coerceIn(0, SHORTCUT_NAMES.lastIndex),
+            shortcutRight = shortcutRight.coerceIn(0, SHORTCUT_NAMES.lastIndex),
+            frameShape = frameShape.coerceIn(0, 3), frameColorIndex = frameColorIndex.coerceIn(0, 5),
+            variation = variation.coerceIn(0, 3), ambientWeather = ambientWeather.coerceIn(0, 3),
+            generativeTheme = generativeTheme.coerceIn(0, GENERATIVE_NAMES.lastIndex),
+            notifStyle = notifStyle.coerceIn(0, 3), materialStyle = materialStyle.coerceIn(0, 2),
+            wallpaperId = wallpaperId.take(64).ifBlank { "aurora" },
+            stickerData = stickerData.take(4000), widgets = widgets.take(200),
+            mediaRev = if (mediaRev < 0) 0 else mediaRev,
+            timerEndMs = if (timerEndMs < 0) 0 else timerEndMs,
+        )
+    }
     companion object {
         /** Tint colours (ARGB) offered in Customize. Index 0 = clear glass. */
         val TINTS = listOf(
@@ -266,7 +278,7 @@ class SettingsStore(context: Context) {
     }.coerced()
     }
 
-    fun save(s: LuminaSettings) {
+    fun save(s: LuminaSettings, sync: Boolean = false) {
         val c = s.coerced()
         prefs.edit()
             .putBoolean("enabled", c.enabled).putString("wallpaperId", c.wallpaperId)
@@ -317,7 +329,8 @@ class SettingsStore(context: Context) {
             .putBoolean("wallpaperShortcuts", c.wallpaperShortcuts)
             .putBoolean("wallpaperNowBar", c.wallpaperNowBar)
             .putBoolean("cleanChromeV21", true)
-            .putBoolean("wiggleMigrated", true).apply()
+            .putBoolean("wiggleMigrated", true)
+            .also { if (sync) it.commit() else it.apply() }
     }
 }
 
@@ -399,6 +412,7 @@ class TiltMath(private val smoothing: Float = 0.12f) {
     private var shakeCooldown = 0f
 
     fun onAccelerometer(ax: Float, ay: Float, az: Float) {
+        if (!ax.isFinite() || !ay.isFinite() || !az.isFinite()) return
         val targetX = (ax / 9.81f).coerceIn(-1f, 1f)
         val targetY = (ay / 9.81f).coerceIn(-1f, 1f)
         tiltX += (targetX - tiltX) * smoothing
@@ -430,6 +444,7 @@ class TiltMath(private val smoothing: Float = 0.12f) {
     fun consumeShake(): Float { val v = shakeStrength; shakeStrength = 0f; return v }
 
     fun onGyroscope(rx: Float, ry: Float, rz: Float) {
+        if (!rx.isFinite() || !ry.isFinite() || !rz.isFinite()) return
         val spin = kotlin.math.sqrt(rx * rx + ry * ry + rz * rz)
         // Force-proportional flick: faster spin = stronger jelly, no floor.
         val force = ((spin - 1.8f) / 5f).coerceIn(0f, 1.4f)
@@ -519,6 +534,7 @@ class WiggleSim {
 
     /** Throw the jelly: direction follows the shake, strength 0..1. */
     fun impulse(dirX: Float, dirY: Float, strength: Float) {
+        if (!dirX.isFinite() || !dirY.isFinite() || !strength.isFinite()) return
         val s = strength.coerceIn(0f, 1.6f)
         velX += dirX * s * 7.5f
         velY += dirY * s * 7.5f
@@ -526,6 +542,7 @@ class WiggleSim {
     /** Synthetic impulse for the editor "Test wiggle" button. */
     fun testImpulse() = impulse(0.85f, -0.55f, 0.9f)
     fun setPull(x: Float, y: Float) {
+        if (!x.isFinite() || !y.isFinite()) return
         pulling = true
         pullX = x.coerceIn(-1f, 1f); pullY = y.coerceIn(-1f, 1f)
     }
@@ -620,12 +637,14 @@ object StickerLogic {
     }
     fun decode(data: String): List<Sticker> {
         if (data.isBlank()) return emptyList()
-        return data.split(";").mapNotNull { part ->
+        return data.take(4000).split(";").take(50).mapNotNull { part ->
             val f = part.split(",")
             if (f.size != 5) null else runCatching {
-                Sticker(f[0].toInt().coerceIn(0, 11), f[1].toFloat().coerceIn(0f, 1f),
-                    f[2].toFloat().coerceIn(0f, 1f), f[3].toFloat().coerceIn(0.4f, 2.5f),
-                    f[4].toFloat().coerceIn(-180f, 180f))
+                val v = f.drop(1).map { it.toFloat() }
+                if (v.any { !it.isFinite() }) null else
+                Sticker(f[0].toInt().coerceIn(0, 11), v[0].coerceIn(0f, 1f),
+                    v[1].coerceIn(0f, 1f), v[2].coerceIn(0.4f, 2.5f),
+                    v[3].coerceIn(-180f, 180f))
             }.getOrNull()
         }
     }

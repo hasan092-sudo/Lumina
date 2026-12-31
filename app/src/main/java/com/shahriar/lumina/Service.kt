@@ -16,7 +16,17 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 
-class LuminaApp : Application()
+class LuminaApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        CrashGuard.install(this)
+    }
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Low memory: drop display caches instead of dying on next decode.
+        if (level >= TRIM_MEMORY_RUNNING_LOW) WallpaperStore.clearCaches()
+    }
+}
 
 object Channels {
     const val SERVICE = "lumina_service"
@@ -36,8 +46,16 @@ object Channels {
 
 object TriggerControl {
     fun start(context: Context) {
-        Channels.ensure(context)
-        ContextCompat.startForegroundService(context, Intent(context, TriggerService::class.java))
+        // Only run when Lumina lock chrome is actually opted in. In the
+        // picture+Wiggle scope the phone's own clock runs, and a sticky
+        // foreground service crash-looping was a prime suspect for
+        // "second launch cannot enter the app".
+        val s = runCatching { SettingsStore(context).load() }.getOrNull()
+        if (s == null || !s.enabled || !s.lockChromeOn) { stop(context); return }
+        runCatching {
+            Channels.ensure(context)
+            ContextCompat.startForegroundService(context, Intent(context, TriggerService::class.java))
+        }
     }
     fun stop(context: Context) {
         context.stopService(Intent(context, TriggerService::class.java))
@@ -48,7 +66,8 @@ object TriggerControl {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (SettingsStore(context).load().enabled) {
+        val s = runCatching { SettingsStore(context).load() }.getOrNull()
+        if (s != null && s.enabled && s.lockChromeOn) {
             runCatching { TriggerControl.start(context) }
         }
     }
@@ -73,6 +92,15 @@ class TriggerService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // A foreground-service start failure (OEM restrictions, missing
+        // permission) must stop this service, never kill the process
+        // in a sticky restart loop that blocks entering the app.
+        runCatching { startTrigger() }.onFailure { running = false; stopSelf() }
+    }
+
+    private fun startTrigger() {
+        val s = SettingsStore(this).load()
+        if (!s.enabled || !s.lockChromeOn) { stopSelf(); return }
         Channels.ensure(this)
         val openApp = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -143,7 +171,11 @@ class TriggerService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val s = runCatching { SettingsStore(this).load() }.getOrNull()
+        if (s == null || !s.enabled || !s.lockChromeOn) { stopSelf(); return START_NOT_STICKY }
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         running = false
