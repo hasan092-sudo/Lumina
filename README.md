@@ -1,41 +1,48 @@
 # Lumina — Liquid Glass Lock Clock
 
 Original Android app (package `com.shahriar.lumina`) that brings the
-OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects to
-any phone. All effects are original code; no copied assets or branding.
+OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects,
+plus the Samsung One UI lock-screen feature set, to any phone. All effects
+are original code; no copied assets or branding. No internet permission.
 
-## Layout (v1.6.0) — full-screen canvas, short tile panel
+## Layout (v2.0.0) — exactly the reference-video arrangement
 
-Like a lock-screen editor: the photo fills the **whole screen** as the
-canvas with the glass clock/date overlaid. A slim top bar carries the logo,
-area name and "Add photo" (reachable from every area; changing the
-photo refreshes the canvas **immediately** and never resets other settings).
-Controls live in a **short full-width bottom panel** (peek ~28% / expanded
-55% of screen height — drag or tap the handle, tap the active toolbar icon,
-or close with the panel ✕ and reopen via "Show controls") with a centred
-title, underline sub-tab row per area (e.g. Effects: Combinations /
-Dynamic effects / Effect area), tile rows for choices and single compact
-slider rows — no paragraph text in panels; help is a collapsed info row at
-the panel end. An eye preview button sits bottom-centre above the panel,
-and brush/crop modes get Cancel/Done pills. The panel sits above a slim
-**bottom toolbar** of five areas in
-serial order. Everything auto-saves instantly; swipe in from **either**
-screen edge — or system back — to go back. Tap the canvas for full-screen
-preview; brush / pinch-crop / sticker-drag gestures work directly on it.
+**More themes gallery** (home): circular category icons (Albums, Wiggle,
+Flip cards, Glint, Origin sticker, Colorful, Film filter, Pet pals, Clock,
+Widgets) and section rows of tall theme cards (Glass clock, Glowing
+flowers, Wiggle, Dynamic lock screen, Photo ambient, Generative wallpaper,
+Combinations). Card/category tap opens the **editor**: Cancel · ‹ Lock
+screen / Home screen / AOD › · Apply, eye preview, and bottom circular
+buttons **Combinations / Wallpapers / Decoration / Depth effect**. Panels
+slide up over the wallpaper (Select combination, Select wallpaper with
+Suggest | Gallery | Frame | Effect tools, Decoration with Effect area |
+Dynamic effects, Depth brush with Cancel/Done). Tap the clock for the
+clock editor (Font and colour | Style), tap "+ Add widgets" for widgets,
+tap a corner shortcut to change it, long-press for clean preview. Apply
+commits + opens the live-wallpaper picker; Cancel discards edits.
 
-1. **Home** — Effect ON/OFF, "Preview — shake your device", **Set as
-   wallpaper** (live wallpaper, below), setup chips.
-2. **Wallpaper** — ① Source (Photo / Flip Cards / Video / Built-in)
-   ② Choose ③ Frame (zoom, dim, pinch crop on canvas).
-3. **Effects** — ① Combinations ② Effect picker (Wiggle, Glint, Glowing,
-   Water Drop, Waves, Liquid Glass, None) ③ Selected controls
-   ④ Effect area (Full / Custom brush on canvas) ⑤ Depth.
-4. **Decorate** — ① Filters ② Stickers ③ Pet companion ④ Your text
-   (drag on canvas).
-5. **Clock** — ① Clock ② Glass ③ Animation ④ Permissions & how it works,
-   plus Reset all. Clock position is fixed/centred by design.
+## One UI + OriginOS features (all on the live wallpaper)
 
-## Design (v1.5.0)
+Clock styles (Glass/Digital/Stacked/Analog/Outline/Animated), fonts,
+thickness, colour swatches + adaptive + palette colour, transparency,
+adaptive clock; widgets row (real battery/date/photo/music/clock, ordered
+by selection); Now Bar (real music/charging/timer, tap to expand);
+customisable corner shortcuts (phone/camera/torch/calculator/messages/
+clock, real intents + torch); Suggest style from photo colours, Frame
+cutouts, Effect filters, Variations, Dynamic lock rotation, Photo ambient
+(time tone + manual rain/snow/sunshine), Generative wallpaper (procedural
+on-device art — Samsung Galaxy AI cloud cannot be cloned, labelled
+honestly), palette extraction; Wiggle/Flip/Glint/Glowing/StickIt stickers
++ trendy labels/Colorful/Film/Pet Pals (touch, charging, music via media
+session, day/night)/Depth/Combinations (Natural, Lights)/Text Vibe/
+Vibrant Widgets/AOD styles + AOD Live Updates/material styles
+(Opaque/Transparent/Glass)/glow accents. Notifications (dot/icons/cards)
+and music need the optional notification-access grant; nothing leaves the
+phone. Subject depth is brush-based (no fake segmentation). User photos
+fit whole by default — no auto crop/zoom; pinch in Frame to crop manually.
+Clock position is fixed by design.
+
+## Design
 
 - **Logo** — glass bird/wave spiral clock (violet to cyan liquid-glass
   ring, bird head, wave curl, glowing hands), chosen by Shahriar.
@@ -53,7 +60,7 @@ preview; brush / pinch-crop / sticker-drag gestures work directly on it.
   legacy saved offsets migrate to the fixed position on upgrade. Clock
   size, tint, 12/24-hour and date remain customisable.
 
-## Live wallpaper (v1.5.0)
+## Live wallpaper
 
 **Set as wallpaper** (Home and Wallpaper areas) opens the system
 live-wallpaper picker with Lumina pre-selected and a real preview. The

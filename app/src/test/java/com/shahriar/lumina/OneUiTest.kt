@@ -1,0 +1,82 @@
+package com.shahriar.lumina
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class OneUiTest {
+    @Test fun framingFitsWholePhotoNoAutoCropZoom() {
+        // Portrait photo on tall screen: whole photo visible, no crop.
+        val r = Framing.rect(900, 1600, 1080f, 2400f, 1f, 0f, 0f, fitWhole = true)
+        assertTrue(r.left >= -0.5f && r.right <= 1080.5f)
+        assertTrue(r.top >= -0.5f && r.bottom <= 2400.5f)
+        assertEquals(900f / 1600f, r.width() / r.height(), 0.01f)
+        // Landscape + square also fit whole.
+        for ((bw, bh) in listOf(1600 to 900, 1000 to 1000, 720 to 1280)) {
+            val f = Framing.rect(bw, bh, 1080f, 2400f, 1f, 0f, 0f, fitWhole = true)
+            assertTrue("$bw x $bh must fit", f.left >= -0.5f && f.right <= 1080.5f &&
+                f.top >= -0.5f && f.bottom <= 2400.5f)
+        }
+        // Only manual pinch zoom enlarges.
+        val zoomed = Framing.rect(900, 1600, 1080f, 2400f, 1.5f, 0f, 0f, fitWhole = true)
+        assertTrue(zoomed.width() > r.width())
+        assertTrue(Framing.fitsWhole(LuminaSettings(wallpaperId = "custom")))
+        assertTrue(Framing.fitsWhole(LuminaSettings(wallpaperSource = 1)))
+    }
+
+    @Test fun paletteSuggestAndGenerativeAreReal() {
+        val bmp = Bitmap.createBitmap(60, 60, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(Color.rgb(200, 40, 60))
+        val colors = Palette.extract(bmp)
+        assertTrue(colors.isNotEmpty())
+        assertEquals(Color.WHITE, Palette.adaptiveColor(
+            Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)
+                .apply { eraseColor(Color.BLACK) }))
+        val suggested = Palette.suggest(LuminaSettings(), bmp)
+        assertEquals(7, suggested.clockColorIndex)
+        assertEquals(1, suggested.frameShape)
+        LuminaSettings.GENERATIVE_NAMES.indices.forEach { theme ->
+            val art = Generative.generate(theme)
+            assertEquals(720, art.width); assertEquals(1280, art.height)
+        }
+    }
+
+    @Test fun oneUiSettingsPersistRoundTrip() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = SettingsStore(context)
+        val s = LuminaSettings(clockStyle = 3, clockFont = 2, clockWeight = 0.4f,
+            clockColorIndex = 7, clockTransparency = 0.3f, adaptiveClock = false,
+            widgets = "music,battery,photo", nowBar = false, shortcutLeft = 2,
+            shortcutRight = 3, frameShape = 2, variation = 2, dynamicLock = true,
+            ambientWeather = 2, ambientTone = true, generativeTheme = 4,
+            aodTapShow = true, notifStyle = 3, aodBattery = false,
+            timerEndMs = 123456L, materialStyle = 0, glowAccents = false,
+            vibrantWidgets = false, wallpaperId = "generative")
+        store.save(s)
+        val loaded = store.load()
+        assertEquals(3, loaded.clockStyle); assertEquals(2, loaded.clockFont)
+        assertEquals("music,battery,photo", loaded.widgets)
+        assertEquals(2, loaded.shortcutLeft); assertEquals(3, loaded.shortcutRight)
+        assertEquals(2, loaded.frameShape); assertTrue(loaded.dynamicLock)
+        assertEquals(2, loaded.ambientWeather); assertEquals(4, loaded.generativeTheme)
+        assertTrue(loaded.aodTapShow); assertEquals(3, loaded.notifStyle)
+        assertEquals(123456L, loaded.timerEndMs); assertEquals(0, loaded.materialStyle)
+        assertEquals("generative", loaded.wallpaperId)
+    }
+
+    @Test fun labelStickersAndPresetsExist() {
+        assertTrue(StickerLogic.NAMES.contains("Label: Love"))
+        val decoded = StickerLogic.decode("10,0.5,0.5,1.0,0.0")
+        assertEquals(10, decoded.first().type)
+        assertTrue(Presets.ALL.any { it.name == "Natural" })
+        assertTrue(Presets.ALL.any { it.name == "Lights" })
+    }
+}

@@ -61,6 +61,32 @@ data class LuminaSettings(
     // bitmap remembers on this, so replacing a photo refreshes in place
     // even though wallpaperId stays "custom" (v1.3 stale-preview bug).
     val mediaRev: Long = 0,
+    // --- One UI feature set (v2.0) ---
+    val clockStyle: Int = 0,        // 0 Glass,1 Digital,2 Stacked,3 Analog,4 Outline,5 Animated
+    val clockFont: Int = 0,         // 0 Condensed,1 Sans,2 Serif,3 Mono
+    val clockWeight: Float = 0.7f,  // 0..1 thickness
+    val clockColorIndex: Int = 0,   // 0 Adaptive,1 White,2 Sky,3 Violet,4 Rose,5 Amber,6 Mint,7 Palette
+    val clockTransparency: Float = 0f, // 0..0.8
+    val adaptiveClock: Boolean = true,
+    val paletteColor: Int = 0xFF7DD3FC.toInt(),
+    val widgets: String = "battery,date", // ordered widget ids
+    val nowBar: Boolean = true,
+    val shortcutLeft: Int = 0,      // see SHORTCUT_NAMES
+    val shortcutRight: Int = 1,
+    val frameShape: Int = 0,        // 0 None,1 Rounded,2 Arch,3 Circle
+    val frameColorIndex: Int = 0,
+    val variation: Int = 0,         // 0..3 hue variants of built-in art
+    val dynamicLock: Boolean = false,
+    val ambientWeather: Int = 0,    // 0 Off,1 Rain,2 Snow,3 Sunshine
+    val ambientTone: Boolean = false,
+    val generativeTheme: Int = 0,   // procedural on-device art theme
+    val aodTapShow: Boolean = false,
+    val notifStyle: Int = 1,        // 0 Off,1 Icons,2 Dots,3 Cards
+    val aodBattery: Boolean = true,
+    val timerEndMs: Long = 0L,
+    val materialStyle: Int = 2,     // 0 Opaque,1 Transparent,2 Glass (panels/widgets)
+    val glowAccents: Boolean = true,
+    val vibrantWidgets: Boolean = true,
 ) {
     fun coerced() = copy(
         zoom = zoom.coerceIn(1f, 2f), dim = dim.coerceIn(0f, 0.7f),
@@ -88,6 +114,16 @@ data class LuminaSettings(
         textSize = textSize.coerceIn(0f, 1f), textColorIndex = textColorIndex.coerceIn(0, TEXT_COLORS.lastIndex),
         textX = textX.coerceIn(0.05f, 0.95f), textY = textY.coerceIn(0.05f, 0.95f),
         aodStyle = aodStyle.coerceIn(0, 2),
+        clockStyle = clockStyle.coerceIn(0, 5), clockFont = clockFont.coerceIn(0, 3),
+        clockWeight = clockWeight.coerceIn(0f, 1f),
+        clockColorIndex = clockColorIndex.coerceIn(0, 7),
+        clockTransparency = clockTransparency.coerceIn(0f, 0.8f),
+        shortcutLeft = shortcutLeft.coerceIn(0, SHORTCUT_NAMES.lastIndex),
+        shortcutRight = shortcutRight.coerceIn(0, SHORTCUT_NAMES.lastIndex),
+        frameShape = frameShape.coerceIn(0, 3), frameColorIndex = frameColorIndex.coerceIn(0, 5),
+        variation = variation.coerceIn(0, 3), ambientWeather = ambientWeather.coerceIn(0, 3),
+        generativeTheme = generativeTheme.coerceIn(0, GENERATIVE_NAMES.lastIndex),
+        notifStyle = notifStyle.coerceIn(0, 3), materialStyle = materialStyle.coerceIn(0, 2),
     )
     companion object {
         /** Tint colours (ARGB) offered in Customize. Index 0 = clear glass. */
@@ -103,6 +139,19 @@ data class LuminaSettings(
             0xFFFDE68A.toInt(), 0xFF6EE7B7.toInt(), 0xFF111111.toInt())
         val AOD_NAMES = listOf("Small clock", "Big outline clock", "Clock + date")
         const val EFFECT_WIGGLE = 4; const val EFFECT_GLINT = 5; const val EFFECT_GLOWING = 6
+        val CLOCK_STYLE_NAMES = listOf("Glass", "Digital", "Stacked", "Analog", "Outline", "Animated")
+        val CLOCK_FONT_NAMES = listOf("Condensed", "Sans", "Serif", "Mono")
+        val CLOCK_COLOR_NAMES = listOf("Adaptive", "White", "Sky", "Violet", "Rose", "Amber", "Mint", "Palette")
+        val CLOCK_COLORS = listOf(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0xFF7DD3FC.toInt(),
+            0xFFC4B5FD.toInt(), 0xFFF9A8D4.toInt(), 0xFFFDE68A.toInt(), 0xFF6EE7B7.toInt(), 0xFFFFFFFF.toInt())
+        val WIDGET_NAMES = mapOf("battery" to "Battery", "date" to "Date", "photo" to "Photo",
+            "music" to "Music", "clock" to "Clock")
+        val SHORTCUT_NAMES = listOf("Phone", "Camera", "Torch", "Calculator", "Messages", "Clock", "None")
+        val FRAME_NAMES = listOf("None", "Rounded", "Arch", "Circle")
+        val WEATHER_NAMES = listOf("Off", "Rain", "Snow", "Sunshine")
+        val GENERATIVE_NAMES = listOf("Nebula", "Ocean waves", "Sunset dunes", "Forest mist", "Crystal")
+        val NOTIF_STYLE_NAMES = listOf("Off", "Icons", "Dots", "Cards")
+        val MATERIAL_NAMES = listOf("Opaque", "Transparent", "Glass")
     }
 }
 
@@ -162,6 +211,28 @@ class SettingsStore(context: Context) {
         textX = prefs.getFloat("textX", 0.5f), textY = prefs.getFloat("textY", 0.62f),
         aodStyle = prefs.getInt("aodStyle", 0),
         mediaRev = prefs.getLong("mediaRev", 0L),
+        clockStyle = prefs.getInt("clockStyle", 0), clockFont = prefs.getInt("clockFont", 0),
+        clockWeight = prefs.getFloat("clockWeight", 0.7f),
+        clockColorIndex = prefs.getInt("clockColorIndex", 0),
+        clockTransparency = prefs.getFloat("clockTransparency", 0f),
+        adaptiveClock = prefs.getBoolean("adaptiveClock", true),
+        paletteColor = prefs.getInt("paletteColor", 0xFF7DD3FC.toInt()),
+        widgets = prefs.getString("widgets", "battery,date") ?: "battery,date",
+        nowBar = prefs.getBoolean("nowBar", true),
+        shortcutLeft = prefs.getInt("shortcutLeft", 0), shortcutRight = prefs.getInt("shortcutRight", 1),
+        frameShape = prefs.getInt("frameShape", 0), frameColorIndex = prefs.getInt("frameColorIndex", 0),
+        variation = prefs.getInt("variation", 0),
+        dynamicLock = prefs.getBoolean("dynamicLock", false),
+        ambientWeather = prefs.getInt("ambientWeather", 0),
+        ambientTone = prefs.getBoolean("ambientTone", false),
+        generativeTheme = prefs.getInt("generativeTheme", 0),
+        aodTapShow = prefs.getBoolean("aodTapShow", false),
+        notifStyle = prefs.getInt("notifStyle", 1),
+        aodBattery = prefs.getBoolean("aodBattery", true),
+        timerEndMs = prefs.getLong("timerEndMs", 0L),
+        materialStyle = prefs.getInt("materialStyle", 2),
+        glowAccents = prefs.getBoolean("glowAccents", true),
+        vibrantWidgets = prefs.getBoolean("vibrantWidgets", true),
     ).coerced()
     }
 
@@ -195,6 +266,21 @@ class SettingsStore(context: Context) {
             .putFloat("textSize", c.textSize).putInt("textColorIndex", c.textColorIndex)
             .putFloat("textX", c.textX).putFloat("textY", c.textY)
             .putInt("aodStyle", c.aodStyle).putLong("mediaRev", c.mediaRev)
+            .putInt("clockStyle", c.clockStyle).putInt("clockFont", c.clockFont)
+            .putFloat("clockWeight", c.clockWeight).putInt("clockColorIndex", c.clockColorIndex)
+            .putFloat("clockTransparency", c.clockTransparency)
+            .putBoolean("adaptiveClock", c.adaptiveClock).putInt("paletteColor", c.paletteColor)
+            .putString("widgets", c.widgets).putBoolean("nowBar", c.nowBar)
+            .putInt("shortcutLeft", c.shortcutLeft).putInt("shortcutRight", c.shortcutRight)
+            .putInt("frameShape", c.frameShape).putInt("frameColorIndex", c.frameColorIndex)
+            .putInt("variation", c.variation).putBoolean("dynamicLock", c.dynamicLock)
+            .putInt("ambientWeather", c.ambientWeather).putBoolean("ambientTone", c.ambientTone)
+            .putInt("generativeTheme", c.generativeTheme).putBoolean("aodTapShow", c.aodTapShow)
+            .putInt("notifStyle", c.notifStyle).putBoolean("aodBattery", c.aodBattery)
+            .putLong("timerEndMs", c.timerEndMs)
+            .putInt("materialStyle", c.materialStyle)
+            .putBoolean("glowAccents", c.glowAccents)
+            .putBoolean("vibrantWidgets", c.vibrantWidgets)
             .putBoolean("wiggleMigrated", true).apply()
     }
 }
@@ -472,7 +558,7 @@ object FilterLogic {
 data class Sticker(val type: Int, val x: Float, val y: Float, val scale: Float, val rotation: Float)
 
 object StickerLogic {
-    val NAMES = listOf("Star", "Heart", "Flower", "Paw", "Moon", "Sun", "Butterfly", "Crown", "My photo")
+    val NAMES = listOf("Star", "Heart", "Flower", "Paw", "Moon", "Sun", "Butterfly", "Crown", "My photo", "Label: Love", "Label: Cool", "Label: Wow")
     fun encode(list: List<Sticker>): String = list.joinToString(";") {
         "%d,%.3f,%.3f,%.3f,%.1f".format(java.util.Locale.US, it.type, it.x, it.y, it.scale, it.rotation)
     }
@@ -481,7 +567,7 @@ object StickerLogic {
         return data.split(";").mapNotNull { part ->
             val f = part.split(",")
             if (f.size != 5) null else runCatching {
-                Sticker(f[0].toInt().coerceIn(0, 8), f[1].toFloat().coerceIn(0f, 1f),
+                Sticker(f[0].toInt().coerceIn(0, 11), f[1].toFloat().coerceIn(0f, 1f),
                     f[2].toFloat().coerceIn(0f, 1f), f[3].toFloat().coerceIn(0.4f, 2.5f),
                     f[4].toFloat().coerceIn(-180f, 180f))
             }.getOrNull()
@@ -493,6 +579,14 @@ object StickerLogic {
 object Presets {
     data class Preset(val name: String, val blurb: String, val apply: (LuminaSettings) -> LuminaSettings)
     val ALL = listOf(
+        Preset("Natural", "Album photo, soft glass clock") {
+            it.copy(dynamicEffect = 4, filterIndex = 0, tintIndex = 0, clockStyle = 0,
+                clockSize = 1f, dim = 0.22f, wiggleStrength = 0.6f)
+        },
+        Preset("Lights", "Glowing light, bright glass") {
+            it.copy(dynamicEffect = 6, filterIndex = 7, filterIntensity = 0.6f, tintIndex = 4,
+                clockStyle = 0, glassBrightness = 0.85f, glowIntensity = 0.9f)
+        },
         Preset("Wiggle Pop", "Jelly wallpaper, vivid colour") {
             it.copy(dynamicEffect = 4, filterIndex = 7, filterIntensity = 0.7f, tintIndex = 1,
                 wiggleStrength = 0.85f, wiggleBounciness = 0.8f, clockSize = 1f)

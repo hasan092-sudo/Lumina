@@ -145,6 +145,9 @@ fun CanvasPreview(
     selectedSticker: Int = -1,
     testWiggleTrigger: Int = 0,
     onTapCanvas: (() -> Unit)? = null,
+    infoOverride: SceneInfo? = null,
+    aodPage: Boolean = false,
+    homePage: Boolean = false,
 ) {
     val context = LocalContext.current
     val holder = maskHolder ?: rememberMaskHolder(settings.wallpaperId)
@@ -232,7 +235,7 @@ fun CanvasPreview(
                 timeText = ClockFormat.time(now, settings.hour24),
                 dateText = if (settings.showDate) ClockFormat.date(now, long = true) else null,
                 amPm = if (settings.hour24) null else ClockFormat.amPm(now.hour),
-                progress = 1f, sweep = -1f, modifier = Modifier.fillMaxSize(),
+                progress = if (aodPage) 0f else 1f, sweep = -1f, modifier = Modifier.fillMaxSize(),
                 tiltX = tilt.tiltX, tiltY = tilt.tiltY, impulse = tilt.impulse,
                 phase = tilt.phase,
                 mask = if (settings.effectArea == 1 || settings.depthEnabled) holder.bitmap else null,
@@ -240,6 +243,7 @@ fun CanvasPreview(
                 wiggleX = tilt.wiggleX, wiggleY = tilt.wiggleY,
                 flipNext = flip.next, flipProgress = flip.progress, flipDirection = flip.direction,
                 videoMode = videoMode, hour = now.hour,
+                info = infoOverride ?: RealData.sceneInfo(context, settings),
             )
             if (settings.wallpaperSource == 1 && flip.bitmaps.size > 1) {
                 Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp),
@@ -387,6 +391,7 @@ fun EffectsTab(
     scrollState: androidx.compose.foundation.ScrollState,
     focusBrushSignal: Int = 0,
     editor: EditorState = remember { EditorState() },
+    initialSub: Int = -1,
 ) {
     val context = LocalContext.current
     val holder = rememberMaskHolder(settings.wallpaperId)
@@ -398,7 +403,7 @@ fun EffectsTab(
     }
 
     var sub by androidx.compose.runtime.saveable.rememberSaveable {
-        androidx.compose.runtime.mutableIntStateOf(1) }
+        androidx.compose.runtime.mutableIntStateOf(if (initialSub >= 0) initialSub else 1) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PanelTabs(listOf("Combinations", "Dynamic effects", "Effect area"), sub) { sub = it }
         if (sub == 0) SectionCard(1, "Combinations", "One tap sets effect, filter and tint together") {
@@ -573,9 +578,10 @@ fun DecorateTab(
     update: (LuminaSettings) -> Unit,
     scrollState: androidx.compose.foundation.ScrollState,
     editor: EditorState = remember { EditorState() },
+    initialSub: Int = -1,
 ) {
     var sub by androidx.compose.runtime.saveable.rememberSaveable {
-        androidx.compose.runtime.mutableIntStateOf(0) }
+        androidx.compose.runtime.mutableIntStateOf(if (initialSub >= 0) initialSub else 0) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PanelTabs(listOf("Filters", "Stickers", "Pet", "Text"), sub) { sub = it }
         if (sub == 0) SectionCard(1, "Wallpaper filter", "Film and colour looks for your photo") {

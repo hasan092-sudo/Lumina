@@ -143,274 +143,16 @@ class MainActivity : ComponentActivity() {
  */
 @Composable
 fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home) {
-    val context = LocalContext.current
-    val store = remember { SettingsStore(context) }
-    var settings by remember { mutableStateOf(store.load()) }
-    val history = remember { NavHistory() }
-    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initialTab) }
-    val editor = remember { EditorState() }
-    var sheetExpanded by remember { mutableStateOf(false) }
-    var sheetHidden by remember { mutableStateOf(false) }
-    val haptics = LocalHapticFeedback.current
-    val scrollStates = remember { Tab.entries.associateWith { ScrollState(0) } }
-
-    fun update(next: LuminaSettings) {
-        val wasEnabled = settings.enabled
-        settings = next.coerced()
-        store.save(settings)
-        if (settings.enabled != wasEnabled) {
-            if (settings.enabled) runCatching { TriggerControl.start(context) }
-            else TriggerControl.stop(context)
-        }
+    // v2.0: video arrangement — gallery home, editor on card/category tap.
+    // initialTab (tests/deep links) opens the editor on the mapped panel.
+    val startPanel = when (initialTab) {
+        Tab.Home -> null
+        Tab.Wallpaper -> EditorPanel.Wallpapers
+        Tab.Effects -> EditorPanel.Decoration
+        Tab.Decorate -> EditorPanel.Decorate
+        Tab.Clock -> EditorPanel.Clock
     }
-    LaunchedEffect(Unit) { if (settings.enabled) runCatching { TriggerControl.start(context) } }
-
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    fun goTo(next: Tab) {
-        if (next == tab) {
-            if (sheetHidden) sheetHidden = false else sheetExpanded = !sheetExpanded
-            return
-        }
-        sheetHidden = false
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        history.visit(next)
-        tab = next
-        // Sheet always opens at its first controls (video panel behaviour),
-        // never stranded mid-scroll on a help paragraph.
-        scope.launch { scrollStates.getValue(next).scrollTo(0) }
-    }
-    fun goBack() {
-        val prev = history.back()
-        if (prev != null) {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            tab = prev
-            scope.launch { scrollStates.getValue(prev).scrollTo(0) }
-        }
-    }
-    BackHandler(enabled = history.canGoBack) { goBack() }
-
-    val gesture = when {
-        tab == Tab.Effects && editor.brushing -> PreviewGesture.Brush
-        tab == Tab.Wallpaper && editor.cropMode -> PreviewGesture.Crop
-        tab == Tab.Decorate -> PreviewGesture.DecorateDrag
-        else -> PreviewGesture.None
-    }
-    val holder = rememberMaskHolder(settings.wallpaperId)
-    var splashDone by remember { mutableStateOf(false) }
-    Surface(Modifier.fillMaxSize(), color = Ink) {
-      Box(Modifier.fillMaxSize()) {
-        SwipeBackContainer(enabled = history.canGoBack, onBack = { goBack() }) {
-          BoxWithConstraints(Modifier.fillMaxSize()) {
-            val screenH = maxHeight
-        // 1) Full-screen live canvas — the photo IS the screen (video pattern).
-        CanvasPreview(
-            settings, { update(it) }, gesture = gesture,
-            hint = when (gesture) {
-                PreviewGesture.Brush -> "Brush over the area for the effect"
-                PreviewGesture.Crop -> "Pinch to crop · drag to reposition photo"
-                PreviewGesture.DecorateDrag -> "Drag stickers, pet or text to move them"
-                PreviewGesture.None -> null
-            },
-            maskHolder = holder, brushSize = editor.brushSize, eraser = editor.eraser,
-            selectedSticker = editor.selectedSticker,
-            testWiggleTrigger = editor.testTrigger,
-            onTapCanvas = if (gesture == PreviewGesture.None) ({
-                context.startActivity(Intent(context, LockActivity::class.java)
-                    .putExtra(LockActivity.EXTRA_PREVIEW, true))
-            }) else null,
-        )
-                // 2) Slim top bar over the canvas: logo + area + add-photo.
-                Row(
-                    Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()
-                        .background(Brush.verticalGradient(listOf(
-                            Color.Black.copy(alpha = 0.42f), Color.Transparent)))
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LogoMark(Modifier.size(38.dp))
-                    Spacer(Modifier.size(9.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(if (tab == Tab.Home) "Lumina" else tab.label,
-                            fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, color = Color.White,
-                            letterSpacing = (-0.3).sp)
-                        Text(when (tab) {
-                            Tab.Home -> "Liquid-glass lock clock"
-                            Tab.Wallpaper -> "Photo, flip cards or video"
-                            Tab.Effects -> "Shake the phone to feel it"
-                            Tab.Decorate -> "Filters, stickers, pet, words"
-                            Tab.Clock -> "Glass · motion · permissions"
-                        }, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = Color.White.copy(alpha = 0.82f))
-                    }
-                    AddPhotoButton(settings, { update(it) })
-                }
-                // Eye preview (video pattern): bottom-centre, above the panel.
-                if (!sheetExpanded) Box(Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = if (sheetHidden) 150.dp
-                        else SheetLayout.height(screenH, sheetExpanded) + 86.dp)
-                    .size(48.dp).clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.38f))
-                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                    .pressScale {
-                        context.startActivity(Intent(context, LockActivity::class.java)
-                            .putExtra(LockActivity.EXTRA_SIMULATION, true))
-                    }
-                    .semantics { contentDescription = "Preview — tilt your device" },
-                    contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_eye), null, tint = Color.White,
-                        modifier = Modifier.size(24.dp))
-                }
-                if (editor.brushing || editor.cropMode) {
-                    Row(Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                        .statusBarsPadding().padding(top = 64.dp, start = 14.dp, end = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Cancel", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            modifier = Modifier.height(48.dp).clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.45f))
-                                .pressScale {
-                                    if (editor.brushing) {
-                                        holder.clear(); holder.save(context, settings.wallpaperId)
-                                        editor.brushing = false
-                                    } else {
-                                        update(settings.copy(wallpaperOffsetX = 0f,
-                                            wallpaperOffsetY = 0f, zoom = 1f))
-                                        editor.cropMode = false
-                                    }
-                                }
-                                .semantics { contentDescription = "Cancel editing" }
-                                .padding(horizontal = 18.dp, vertical = 14.dp))
-                        Text("Done", fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            modifier = Modifier.height(48.dp).clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.45f))
-                                .pressScale { editor.brushing = false; editor.cropMode = false }
-                                .semantics { contentDescription = "Done editing" }
-                                .padding(horizontal = 18.dp, vertical = 14.dp))
-                    }
-                }
-                if (sheetHidden) {
-                    Text("Show controls", fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                            .padding(bottom = 92.dp).height(48.dp).clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(Accent, Accent2)))
-                            .pressScale { sheetHidden = false }
-                            .semantics { contentDescription = "Show controls" }
-                            .padding(horizontal = 20.dp, vertical = 14.dp))
-                }
-                // 3) Bottom sheet of controls + slim toolbar (video pattern).
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                    // v1.4.1: proportion-based — peek 25% / expanded 55% of the
-                    // real screen height, so the clock is never clipped and the
-                    // canvas stays dominant on tall phones.
-                    val sheetH by androidx.compose.animation.core.animateDpAsState(
-                        if (sheetHidden) 0.dp else SheetLayout.height(screenH, sheetExpanded),
-                        spring(dampingRatio = 0.85f, stiffness = 300f), label = "sheet")
-                    Column(
-                        Modifier.fillMaxWidth().height(sheetH)
-                            .semantics { contentDescription = "Controls sheet" }
-                            .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
-                            .background(Brush.verticalGradient(listOf(
-                                Color(0xFF171B42).copy(alpha = 0.97f),
-                                Color(0xFF0B0E26).copy(alpha = 0.97f))))
-                            .border(1.dp, Brush.linearGradient(listOf(
-                                Color.White.copy(alpha = 0.28f),
-                                Accent2.copy(alpha = 0.22f))),
-                                RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)),
-                    ) {
-                        var handleDrag by remember { mutableStateOf(0f) }
-                        Box(Modifier.fillMaxWidth()
-                            .pointerInput(Unit) {
-                                detectVerticalDragGestures(
-                                    onDragStart = { handleDrag = 0f },
-                                    onVerticalDrag = { _, dy -> handleDrag += dy },
-                                    onDragEnd = {
-                                        if (handleDrag < -36f) sheetExpanded = true
-                                        else if (handleDrag > 36f) sheetExpanded = false
-                                    },
-                                )
-                            }
-                            .pressScale { sheetExpanded = !sheetExpanded }
-                            .semantics { contentDescription =
-                                if (sheetExpanded) "Collapse controls" else "Expand controls" }
-                            .padding(vertical = 7.dp),
-                            contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(width = 46.dp, height = 5.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.38f)))
-                        }
-                        // Panel header (video pattern): centred title, X close.
-                        Box(Modifier.fillMaxWidth().height(40.dp)
-                            .padding(horizontal = 12.dp)) {
-                            Text(when (tab) {
-                                Tab.Effects -> "Decoration"
-                                Tab.Decorate -> "Decorate"
-                                else -> tab.label
-                            }, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                                color = Color.White, maxLines = 1,
-                                modifier = Modifier.align(Alignment.Center))
-                            Box(Modifier.align(Alignment.CenterEnd).size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .pressScale {
-                                    if (sheetExpanded) sheetExpanded = false
-                                    else sheetHidden = true
-                                }
-                                .semantics { contentDescription = "Close panel" },
-                                contentAlignment = Alignment.Center) {
-                                Text("✕", fontSize = 15.sp, color = Color.White)
-                            }
-                        }
-                        AnimatedContent(
-                            targetState = tab, label = "sheet",
-                            transitionSpec = {
-                                val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                (slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 320f)) { dir * it / 5 } + fadeIn())
-                                    .togetherWith(slideOutHorizontally(
-                                        spring(dampingRatio = 0.85f, stiffness = 320f)) { -dir * it / 5 } + fadeOut())
-                            },
-                        ) { current ->
-                            Column(
-                                Modifier.fillMaxSize()
-                                    .verticalScroll(scrollStates.getValue(current))
-                                    .padding(horizontal = 12.dp)
-                                    .padding(top = 2.dp, bottom = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                when (current) {
-                                    Tab.Home -> HomeTab(settings, { update(it) },
-                                        onGoTo = { goTo(it) },
-                                        scrollState = scrollStates.getValue(Tab.Home))
-                                    Tab.Wallpaper -> WallpaperTab(settings, { update(it) },
-                                        scrollState = scrollStates.getValue(Tab.Wallpaper),
-                                        editor = editor)
-                                    Tab.Effects -> EffectsTab(settings, { update(it) },
-                                        scrollState = scrollStates.getValue(Tab.Effects),
-                                        editor = editor)
-                                    Tab.Decorate -> DecorateTab(settings, { update(it) },
-                                        scrollState = scrollStates.getValue(Tab.Decorate),
-                                        editor = editor)
-                                    Tab.Clock -> ClockTab(settings, { update(it) }, resumeTick,
-                                        scrollState = scrollStates.getValue(Tab.Clock),
-                                        onResetAll = {
-                                            val keepEnabled = settings.enabled
-                                            update(LuminaSettings(enabled = keepEnabled,
-                                                mediaRev = settings.mediaRev))
-                                            Toast.makeText(context, "Everything reset to defaults",
-                                                Toast.LENGTH_SHORT).show()
-                                        })
-                                }
-                            }
-                        }
-                    }
-                    BottomNav(tab) { goTo(it) }
-                }
-            }
-        }
-        if (!splashDone) SplashOverlay { splashDone = true }
-      }
-    }
+    LuminaShell(resumeTick, startInEditor = initialTab != Tab.Home, startPanel = startPanel)
 }
 
 /* ---------------- shared pieces ---------------- */
@@ -745,6 +487,7 @@ internal fun WallpaperTab(
     update: (LuminaSettings) -> Unit,
     scrollState: ScrollState,
     editor: EditorState = remember { EditorState() },
+    initialSub: Int = -1,
 ) {
     val context = LocalContext.current
     var flipRefresh by remember { mutableIntStateOf(0) }
@@ -777,7 +520,7 @@ internal fun WallpaperTab(
     }
 
     var sub by androidx.compose.runtime.saveable.rememberSaveable {
-        androidx.compose.runtime.mutableIntStateOf(0) }
+        androidx.compose.runtime.mutableIntStateOf(if (initialSub >= 0) initialSub else 0) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PanelTabs(listOf("Source", "Choose", "Frame"), sub) { sub = it }
         if (sub == 0) SectionCard(1, "Source", "Where your wallpaper comes from") {
@@ -969,6 +712,7 @@ internal fun ClockTab(
     resumeTick: Int,
     scrollState: ScrollState,
     onResetAll: () -> Unit,
+    initialSub: Int = -1,
 ) {
     var confirmReset by remember { mutableStateOf(false) }
     if (confirmReset) {
@@ -990,7 +734,7 @@ internal fun ClockTab(
         )
     }
     var sub by androidx.compose.runtime.saveable.rememberSaveable {
-        androidx.compose.runtime.mutableIntStateOf(0) }
+        androidx.compose.runtime.mutableIntStateOf(if (initialSub >= 0) initialSub else 0) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PanelTabs(listOf("Clock", "Glass", "Animation", "Permissions"), sub) { sub = it }
         if (sub == 0) SectionCard(1, "Clock", "Size, format and date") {

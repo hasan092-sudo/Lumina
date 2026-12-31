@@ -209,7 +209,7 @@ class WiggleEffectsTest {
         val depth = Presets.ALL.first { it.name == "Depth Portrait" }.apply(base)
         org.junit.Assert.assertTrue(depth.depthEnabled)
         org.junit.Assert.assertEquals(1, depth.effectArea)
-        org.junit.Assert.assertEquals(6, Presets.ALL.size)
+        org.junit.Assert.assertEquals(8, Presets.ALL.size)
     }
     @org.junit.Test fun flipLogicThresholdOrderCooldown() {
         val f = FlipLogic(3)

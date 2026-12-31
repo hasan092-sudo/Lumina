@@ -202,6 +202,11 @@ fun LockScreen(
     val tilt = rememberTilt(settings.tiltEnabled, settings.dynamicEffect in intArrayOf(1, 2, 3, 5, 6) || settings.petEnabled,
         settings.wiggleBounciness, settings.tiltSensitivity)
     val flip = rememberFlip(settings, tilt)
+    val wakeIndex = remember {
+        val prefs = context.getSharedPreferences("lumina", Context.MODE_PRIVATE)
+        val n = prefs.getInt("wakeCount", 0) + 1
+        prefs.edit().putInt("wakeCount", n).apply(); n
+    }
     // Real charging state for the pet companion.
     var charging by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
@@ -247,7 +252,9 @@ fun LockScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
+    var aodTapped by remember { mutableStateOf(false) }
+    LaunchedEffect(aodTapped) {
+        if (settings.aodTapShow && !aodTapped && !startExpanded) return@LaunchedEffect
         if (!startExpanded && settings.aodIntro) {
             delay((650 / settings.animSpeed).toLong())
         }
@@ -316,7 +323,9 @@ fun LockScreen(
         }
         GlassClock(
             settings = settings,
-            wallpaper = if (settings.wallpaperSource == 1) flip.current ?: wallpaper else wallpaper,
+            wallpaper = if (settings.dynamicLock && flip.bitmaps.isNotEmpty())
+                flip.bitmaps[wakeIndex % flip.bitmaps.size]
+                else if (settings.wallpaperSource == 1) flip.current ?: wallpaper else wallpaper,
             blurred = blurred,
             timeText = ClockFormat.time(now, settings.hour24),
             dateText = if (settings.showDate) ClockFormat.date(now, long = true) else null,
@@ -328,6 +337,8 @@ fun LockScreen(
             wiggleX = testWiggleX ?: tilt.wiggleX, wiggleY = testWiggleY ?: tilt.wiggleY,
             flipNext = flip.next, flipProgress = flip.progress, flipDirection = flip.direction,
             videoMode = videoMode, charging = charging, hour = now.hour,
+            info = RealData.sceneInfo(context, settings,
+                aod = progress.value < 0.5f),
         )
         if (settings.wallpaperSource == 1 && flip.bitmaps.size > 1) {
             Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 196.dp),
@@ -339,6 +350,10 @@ fun LockScreen(
             }
         }
 
+        if (settings.aodTapShow && progress.value < 0.5f) {
+            Box(Modifier.fillMaxSize().clickable { aodTapped = true }
+                .semantics { contentDescription = "Tap to show clock" })
+        }
         val chromeAlpha = ((progress.value - 0.55f) / 0.45f).coerceIn(0f, 1f)
         // Fingerprint ring: tap to go to the phone's own unlock.
         Box(
@@ -362,8 +377,14 @@ fun LockScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom,
             ) {
-                ShortcutButton(R.drawable.ic_phone, "Phone") { onShortcut("phone") }
-                ShortcutButton(R.drawable.ic_camera, "Camera") { onShortcut("camera") }
+                Box(Modifier.size(72.dp).clickable {
+                    Shortcuts.launch(context, settings.shortcutLeft) }
+                    .semantics { contentDescription =
+                        "Shortcut " + LuminaSettings.SHORTCUT_NAMES[settings.shortcutLeft] })
+                Box(Modifier.size(72.dp).clickable {
+                    Shortcuts.launch(context, settings.shortcutRight) }
+                    .semantics { contentDescription =
+                        "Shortcut " + LuminaSettings.SHORTCUT_NAMES[settings.shortcutRight] })
             }
         }
         // Swipe hint bar

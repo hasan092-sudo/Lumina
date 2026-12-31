@@ -130,6 +130,8 @@ class LuminaWallpaperService : WallpaperService() {
             setSensors(isVisible && settings.tiltEnabled)
             if (isVisible) {
                 settings = store.load()
+                if (settings.dynamicLock && flipBitmaps.size > 1)
+                    flipIndex = (flipIndex + 1) % flipBitmaps.size
                 if (LiveWallpaperLogic.mediaKey(settings) != loadedMediaKey) reloadMedia()
                 lastFrameNs = 0L
                 handler.post(frame)
@@ -145,6 +147,24 @@ class LuminaWallpaperService : WallpaperService() {
             visible = false
             handler.removeCallbacks(frame)
             setSensors(false)
+        }
+
+        override fun onTouchEvent(event: android.view.MotionEvent) {
+            // Wallpaper taps: bottom-corner shortcuts + Now Bar (Android
+            // may restrict background launches; lock overlay is the fallback).
+            if (event.action == android.view.MotionEvent.ACTION_UP &&
+                surfaceW > 0 && surfaceH > 0) {
+                val fx = event.x / surfaceW; val fy = event.y / surfaceH
+                val ctx = this@LuminaWallpaperService
+                when {
+                    fy > 0.88f && fx < 0.28f -> Shortcuts.launch(ctx, settings.shortcutLeft)
+                    fy > 0.88f && fx > 0.72f -> Shortcuts.launch(ctx, settings.shortcutRight)
+                    fy in 0.80f..0.90f -> runCatching {
+                        ctx.startActivity(Intent(ctx, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+            }
+            super.onTouchEvent(event)
         }
 
         override fun onOffsetsChanged(
@@ -263,7 +283,10 @@ class LuminaWallpaperService : WallpaperService() {
                     flipNext = if (flipNextIndex >= 0)
                         flipBitmaps.getOrNull(flipNextIndex) else null,
                     flipProgress = flipProgress, flipDirection = flipDirection,
-                    videoMode = false, charging = false, hour = now.hour,
+                    videoMode = false,
+                    charging = RealData.battery(this@LuminaWallpaperService).second,
+                    hour = now.hour,
+                    info = RealData.sceneInfo(this@LuminaWallpaperService, settings),
                 )
             } finally {
                 try { holder.unlockCanvasAndPost(canvas) } catch (e: Exception) { /* surface gone */ }

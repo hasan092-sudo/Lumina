@@ -150,8 +150,9 @@ internal fun drawWiggleWallpaper(
     c: Canvas, mesh: WiggleMesh, bmp: Bitmap, w: Float, h: Float,
     zoom: Float, dx: Float, dy: Float, paint: Paint,
     wiggleX: Float, wiggleY: Float, strength: Float, weights: FloatArray?,
+    fitWhole: Boolean = false,
 ) {
-    val scale = max(w / bmp.width, h / bmp.height) * zoom
+    val scale = (if (fitWhole) kotlin.math.min(w / bmp.width, h / bmp.height) else max(w / bmp.width, h / bmp.height)) * zoom
     val dw = bmp.width * scale; val dh = bmp.height * scale
     val left = (w - dw) / 2f + dx; val top = (h - dh) / 2f + dy
     val maxDisp = WiggleSim.maxDisplacementPx(w, strength)

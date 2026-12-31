@@ -112,13 +112,26 @@ object WallpaperStore {
     }.getOrDefault(false)
 
     fun bitmap(context: Context, settings: LuminaSettings): Bitmap {
-        val key = settings.wallpaperId + ":" + (if (settings.wallpaperId == "custom") customFile(context).lastModified() else 0L)
+        val key = settings.wallpaperId + ":" + settings.generativeTheme + ":" + settings.variation +
+            ":" + (if (settings.wallpaperId == "custom") customFile(context).lastModified() else 0L)
         cacheBitmap?.let { if (cacheKey == key) return it }
-        val bmp = if (settings.wallpaperId == "custom" && customFile(context).exists()) {
-            BitmapFactory.decodeFile(customFile(context).absolutePath) ?: generate(BUILTIN_WALLPAPERS[0])
-        } else generate(BUILTIN_WALLPAPERS.firstOrNull { it.id == settings.wallpaperId } ?: BUILTIN_WALLPAPERS[0])
+        var bmp = when {
+            settings.wallpaperId == "generative" -> Generative.generate(settings.generativeTheme)
+            settings.wallpaperId == "custom" && customFile(context).exists() ->
+                BitmapFactory.decodeFile(customFile(context).absolutePath) ?: generate(BUILTIN_WALLPAPERS[0])
+            else -> generate(BUILTIN_WALLPAPERS.firstOrNull { it.id == settings.wallpaperId } ?: BUILTIN_WALLPAPERS[0])
+        }
+        if (settings.variation > 0 && settings.wallpaperId != "custom") bmp = hueShift(bmp, settings.variation * 45f)
         cacheKey = key; cacheBitmap = bmp; blurKey = null
         return bmp
+    }
+
+    /** Colour variation of built-in/generated art (hue rotation). */
+    fun hueShift(src: Bitmap, degrees: Float): Bitmap {
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val cm = ColorMatrix().apply { setRotate(0, degrees); postConcat(ColorMatrix().apply { setRotate(1, degrees) }); postConcat(ColorMatrix().apply { setRotate(2, degrees) }) }
+        Canvas(out).drawBitmap(src, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(cm) })
+        return out
     }
 
     /** Frosted version: heavy downscale + box blur, cached — never blurred per frame. */
@@ -320,6 +333,7 @@ fun GlassClock(
     videoMode: Boolean = false, // video surface behind; skip bitmap wallpaper
     charging: Boolean = false,
     hour: Int = 12,
+    info: SceneInfo = SceneInfo(),
 ) {
     val paints = remember { GlassPaints() }
     val mesh = remember { WiggleMesh() }
@@ -332,7 +346,7 @@ fun GlassClock(
             paints, mesh, weights, stickers, settings, wallpaper, blurred,
             timeText, dateText, amPm, progress, sweep, tiltX, tiltY, impulse,
             phase, mask, wiggleX, wiggleY, flipNext, flipProgress, flipDirection,
-            videoMode, charging, hour)
+            videoMode, charging, hour, info)
     }
 }
 
@@ -351,7 +365,7 @@ internal fun drawGlassScene(
     tiltX: Float, tiltY: Float, impulse: Float, phase: Float,
     mask: Bitmap?, wiggleX: Float, wiggleY: Float,
     flipNext: Bitmap?, flipProgress: Float, flipDirection: Int,
-    videoMode: Boolean, charging: Boolean, hour: Int,
+    videoMode: Boolean, charging: Boolean, hour: Int, info: SceneInfo = SceneInfo(),
 ) {
         if (w <= 0 || h <= 0) return
         val p = progress.coerceIn(0f, 1.06f)
@@ -360,7 +374,7 @@ internal fun drawGlassScene(
         if (!videoMode) c.drawColor(Color.BLACK)
         // Wallpaper: fades in, slight zoom-out as the clock springs up.
         if (fade > 0.01f) {
-            val zoom = settings.zoom * lerp(1.10f, 1.0f, fade)
+            val zoom = settings.zoom
             val depthOn = settings.depthEnabled && mask != null
             val parX = if (settings.tiltEnabled)
                 (if (depthOn) DepthLogic.backgroundShift(tiltX, w, settings.tiltSensitivity)
@@ -372,22 +386,30 @@ internal fun drawGlassScene(
             paints.bitmapPaint.colorFilter =
                 paints.filterFilter(settings.filterIndex, settings.filterIntensity)
             if (!videoMode) {
+                if (Framing.fitsWhole(settings)) {
+                    // Blurred backdrop fills the screen; the WHOLE photo sits on it.
+                    paints.effectPaint.alpha = (255 * fade).toInt()
+                    paints.effectPaint.colorFilter =
+                        paints.filterFilter(settings.filterIndex, settings.filterIntensity)
+                    drawCover(c, blurred, w, h, 1.15f, 0f, 0f, paints.effectPaint)
+                }
                 val flipping = flipNext != null && flipProgress > 0.001f && flipProgress < 0.999f
                 if (settings.dynamicEffect == LuminaSettings.EFFECT_WIGGLE && !flipping) {
                     // TRUE Wiggle: the photo itself deforms through the mesh.
-                    drawWiggleWallpaper(c, mesh, wallpaper, w, h, zoom * 1.12f, baseDx, baseDy,
-                        paints.bitmapPaint, wiggleX, wiggleY, settings.wiggleStrength, weights)
+                    drawWiggleWallpaper(c, mesh, wallpaper, w, h, zoom, baseDx, baseDy,
+                        paints.bitmapPaint, wiggleX, wiggleY, settings.wiggleStrength, weights, Framing.fitsWhole(settings))
                 } else if (flipping && flipNext != null) {
-                    drawFlipTransition(c, wallpaper, flipNext, w, h, zoom * 1.09f, baseDx, baseDy,
-                        paints.bitmapPaint, flipProgress, flipDirection, settings.flipTransition)
+                    drawFlipTransition(c, wallpaper, flipNext, w, h, zoom, baseDx, baseDy,
+                        paints.bitmapPaint, flipProgress, flipDirection, settings.flipTransition,
+                        Framing.fitsWhole(settings))
                 } else {
-                    drawCover(c, wallpaper, w, h, zoom * 1.09f, baseDx, baseDy, paints.bitmapPaint)
+                    drawCover(c, wallpaper, w, h, zoom, baseDx, baseDy, paints.bitmapPaint, Framing.fitsWhole(settings))
                 }
             }
             if (settings.dynamicEffect != 0 &&
                 settings.dynamicEffect != LuminaSettings.EFFECT_WIGGLE) {
                 drawDynamicEffect(c, paints, settings, wallpaper, blurred, w, h, fade,
-                    tiltX, tiltY, impulse, phase, mask, baseDx, baseDy, zoom * 1.09f)
+                    tiltX, tiltY, impulse, phase, mask, baseDx, baseDy, zoom)
             }
             paints.dimPaint.color = Color.argb((settings.dim * fade * 255).toInt(), 0, 0, 0)
             c.drawRect(0f, 0f, w, h, paints.dimPaint)
@@ -415,14 +437,15 @@ internal fun drawGlassScene(
         val baseline = centerY + textHeight / 2f - fm.descent
         val x = w * 0.5f // always centred
 
+        val altClock = settings.clockStyle != 0 && fade > 0.5f
         // Soft shadow under glass digits.
-        if (fade > 0.05f) {
+        if (!altClock && fade > 0.05f) {
             paint.style = Paint.Style.FILL
             paint.color = Color.argb((90 * fade).toInt(), 0, 0, 0)
             drawClockDigits(c, timeText, layout, x, baseline + textSize * 0.035f, paint)
         }
 
-        if (fade > 0.02f) {
+        if (!altClock && fade > 0.02f) {
             // Glass body: clip to digit shapes.
             paints.path.reset()
             timeText.forEachIndexed { i, ch ->
@@ -438,11 +461,11 @@ internal fun drawGlassScene(
             val save = c.save()
             c.clipPath(paints.path)
             // Refracted frosted wallpaper inside digits (offset = lens shift).
-            val zoom = settings.zoom * lerp(1.10f, 1.0f, fade)
+            val zoom = settings.zoom
             paints.glassBitmapPaint.alpha = (255 * fade).toInt()
             paints.glassBitmapPaint.colorFilter = paints.combinedFilter(
                 settings.glassBrightness, settings.filterIndex, settings.filterIntensity)
-            drawCover(c, blurred, w, h, zoom * 1.09f,
+            drawCover(c, blurred, w, h, zoom,
                 settings.wallpaperOffsetX * w + w * 0.012f +
                     (if (settings.tiltEnabled) tiltX * settings.tiltSensitivity * settings.refraction * w * 0.02f else 0f),
                 settings.wallpaperOffsetY * h - h * 0.006f -
@@ -511,6 +534,8 @@ internal fun drawGlassScene(
             }
         }
 
+        var clockBottom = baseline
+        if (altClock) clockBottom = drawAltClock(c, w, h, settings, timeText, centerY, fade, phase, wallpaper)
         // Date: below the small AOD clock, above the huge glass clock.
         if (settings.showDate && dateText != null) {
             val dp = paints.datePaint
@@ -534,7 +559,7 @@ internal fun drawGlassScene(
             // Depth: brushed subject layer in FRONT of the clock, shifting
             // faster than the background -> clock sits behind the subject.
             if (settings.depthEnabled && mask != null && !videoMode) {
-                val zoom = settings.zoom * lerp(1.10f, 1.0f, fade)
+                val zoom = settings.zoom
                 val fgX = if (settings.tiltEnabled)
                     DepthLogic.foregroundShift(tiltX, w, settings.tiltSensitivity) else 0f
                 val fgY = if (settings.tiltEnabled)
@@ -547,9 +572,9 @@ internal fun drawGlassScene(
                 paints.bitmapPaint.alpha = (255 * fade).toInt()
                 paints.bitmapPaint.colorFilter =
                     paints.filterFilter(settings.filterIndex, settings.filterIntensity)
-                drawCover(c, wallpaper, w, h, zoom * 1.09f,
+                drawCover(c, wallpaper, w, h, zoom,
                     settings.wallpaperOffsetX * w + fgX, settings.wallpaperOffsetY * h + fgY,
-                    paints.bitmapPaint)
+                    paints.bitmapPaint, Framing.fitsWhole(settings))
                 paints.maskPaint.xfermode =
                     android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
                 c.drawBitmap(mask, null, RectF(0f, 0f, w, h), paints.maskPaint)
@@ -574,35 +599,40 @@ internal fun drawGlassScene(
             }
             // Pet companion
             if (settings.petEnabled) {
-                drawPet(c, paints, settings, w, h, fade, phase, tiltX, impulse, charging, hour)
+                drawPet(c, paints, settings, w, h, fade, phase, tiltX, impulse, charging, hour, info.musicPlaying)
             }
         }
+        // One UI overlay: widgets / Now Bar / shortcuts / frame / ambient —
+        // same draw on preview, lock overlay and live wallpaper.
+        drawOneUiOverlay(c, w, h, settings, info, wallpaper, phase,
+            if (info.aod) (1f - fade).coerceAtLeast(0.85f) else fade,
+            clockBottom, dateText, timeText)
 }
 
 /** Flip Cards transition between two photos. */
 internal fun drawFlipTransition(
     c: Canvas, current: Bitmap, next: Bitmap, w: Float, h: Float,
     zoom: Float, dx: Float, dy: Float, paint: Paint,
-    progress: Float, direction: Int, transition: Int,
+    progress: Float, direction: Int, transition: Int, fitWhole: Boolean = false,
 ) {
     val p = progress.coerceIn(0f, 1f)
     val baseAlpha = paint.alpha
     when (transition) {
         1 -> { // Slide
-            drawCover(c, current, w, h, zoom, dx - direction * p * w, dy, paint)
-            drawCover(c, next, w, h, zoom, dx + direction * (1f - p) * w, dy, paint)
+            drawCover(c, current, w, h, zoom, dx - direction * p * w, dy, paint, fitWhole)
+            drawCover(c, next, w, h, zoom, dx + direction * (1f - p) * w, dy, paint, fitWhole)
         }
         2 -> { // Fade
-            drawCover(c, current, w, h, zoom, dx, dy, paint)
+            drawCover(c, current, w, h, zoom, dx, dy, paint, fitWhole)
             paint.alpha = (baseAlpha * p).toInt()
-            drawCover(c, next, w, h, zoom, dx, dy, paint)
+            drawCover(c, next, w, h, zoom, dx, dy, paint, fitWhole)
             paint.alpha = baseAlpha
         }
         3 -> { // Zoom
             paint.alpha = (baseAlpha * (1f - p)).toInt()
-            drawCover(c, current, w, h, zoom * (1f + p * 0.25f), dx, dy, paint)
+            drawCover(c, current, w, h, zoom * (1f + p * 0.25f), dx, dy, paint, fitWhole)
             paint.alpha = (baseAlpha * p).toInt()
-            drawCover(c, next, w, h, zoom * (1.25f - p * 0.25f), dx, dy, paint)
+            drawCover(c, next, w, h, zoom * (1.25f - p * 0.25f), dx, dy, paint, fitWhole)
             paint.alpha = baseAlpha
         }
         else -> { // Flip 3D: squash around vertical centre axis
@@ -614,7 +644,7 @@ internal fun drawFlipTransition(
             c.translate(w / 2f, 0f)
             c.scale(max(0.02f, squash), 1f)
             c.translate(-w / 2f, 0f)
-            drawCover(c, bmp, w, h, zoom, dx, dy, paint)
+            drawCover(c, bmp, w, h, zoom, dx, dy, paint, fitWhole)
             c.restoreToCount(save)
             // Edge shading sells the 3D turn.
             val shade = (1f - squash) * 130f
@@ -672,11 +702,25 @@ private fun drawClockDigits(
     }
 }
 
-internal fun drawCover(c: Canvas, bmp: Bitmap, w: Float, h: Float, zoom: Float, dx: Float, dy: Float, paint: Paint) {
-    val scale = max(w / bmp.width, h / bmp.height) * zoom
-    val dw = bmp.width * scale; val dh = bmp.height * scale
-    val left = (w - dw) / 2f + dx; val top = (h - dh) / 2f + dy
-    c.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), paint)
+/** Photo framing (v2.0 phone bug: photo cropped + auto-zoomed by itself).
+ * User photos FIT WHOLE by default — no auto crop, no auto zoom; only his
+ * manual pinch zoom (settings.zoom) enlarges. Built-in art covers. Same
+ * math on preview, lock and live wallpaper (WYSIWYG). */
+object Framing {
+    fun rect(bw: Int, bh: Int, w: Float, h: Float, zoom: Float,
+             dx: Float, dy: Float, fitWhole: Boolean): RectF {
+        val scale = (if (fitWhole) min(w / bw, h / bh) else max(w / bw, h / bh)) * zoom
+        val dw = bw * scale; val dh = bh * scale
+        val left = (w - dw) / 2f + dx; val top = (h - dh) / 2f + dy
+        return RectF(left, top, left + dw, top + dh)
+    }
+    fun fitsWhole(settings: LuminaSettings): Boolean =
+        settings.wallpaperId == "custom" || settings.wallpaperSource == 1
+}
+
+internal fun drawCover(c: Canvas, bmp: Bitmap, w: Float, h: Float, zoom: Float,
+                       dx: Float, dy: Float, paint: Paint, fitWhole: Boolean = false) {
+    c.drawBitmap(bmp, null, Framing.rect(bmp.width, bmp.height, w, h, zoom, dx, dy, fitWhole), paint)
 }
 
 class GlassPaints {

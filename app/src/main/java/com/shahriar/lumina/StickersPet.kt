@@ -115,6 +115,16 @@ internal fun drawSticker(
             c.drawCircle(-r * 0.55f, r * 0.32f, r * 0.13f, p)
             c.drawCircle(r * 0.55f, r * 0.32f, r * 0.13f, p)
         }
+        in 9..11 -> { // Trendy label sticker (pill + word)
+            val words = listOf("LOVE", "COOL", "WOW")
+            val cols = listOf(0xFFF43F5E.toInt(), 0xFF2563EB.toInt(), 0xFFF59E0B.toInt())
+            p.color = col(cols[st.type - 9])
+            c.drawRoundRect(RectF(-r * 1.5f, -r * 0.52f, r * 1.5f, r * 0.52f), r * 0.52f, r * 0.52f, p)
+            p.color = col(0xFFFFFFFF.toInt())
+            p.textAlign = Paint.Align.CENTER; p.textSize = r * 0.62f
+            p.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            c.drawText(words[st.type - 9], 0f, r * 0.22f, p)
+        }
         else -> { // Photo sticker: user's photo in a blob mask with white rim
             val path = Path()
             for (i in 0..24) {
@@ -147,10 +157,14 @@ internal fun drawSticker(
 internal fun drawPet(
     c: Canvas, paints: GlassPaints, settings: LuminaSettings,
     w: Float, h: Float, fade: Float, phase: Float,
-    tiltX: Float, impulse: Float, charging: Boolean, hour: Int,
+    tiltX: Float, impulse: Float, charging: Boolean, hour: Int, musicPlaying: Boolean = false,
 ) {
     val pose = PetLogic.pose(hour, charging, impulse)
-    val bounce = if (pose == "startled") kotlin.math.abs(sin(phase * 14f)) * h * 0.02f * impulse else 0f
+    val bounce = when {
+        pose == "startled" -> kotlin.math.abs(sin(phase * 14f)) * h * 0.02f * impulse
+        musicPlaying -> kotlin.math.abs(sin(phase * 6.5f)) * h * 0.012f // dances to music
+        else -> 0f
+    }
     val cx = settings.petX * w + tiltX * w * 0.015f
     val cy = settings.petY * h - bounce
     val r = w * 0.085f
@@ -174,7 +188,7 @@ internal fun drawPet(
     paints.strokePaint.strokeWidth = r * 0.20f
     paints.strokePaint.strokeCap = Paint.Cap.ROUND
     paints.strokePaint.color = col(dark)
-    val wag = sin(phase * if (pose == "startled") 16f else 5f) * r * 0.35f
+    val wag = sin(phase * if (pose == "startled") 16f else if (musicPlaying) 11f else 5f) * r * 0.35f
     val tail = Path().apply {
         moveTo(r * 0.75f, r * 0.75f)
         quadTo(r * 1.5f, r * 0.55f + wag * 0.4f, r * 1.45f, -r * 0.25f + wag)
