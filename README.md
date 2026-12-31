@@ -5,6 +5,16 @@ OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects,
 plus the Samsung One UI lock-screen feature set, to any phone. All effects
 are original code; no copied assets or branding. No internet permission.
 
+## Layout (v2.5.2) — big image upload fix, original preserved
+
+Any-size picture upload works without crash: import runs off the main
+thread with a loading state, the ORIGINAL file is stored byte-for-byte
+(same dimensions, same quality — never shrunk or recompressed), and
+only display decoding is sampled to screen resolution (1440x2560 cap,
+OOM-retry, EXIF rotation, ImageDecoder fallback for HEIC/HEIF) so the
+editor/wallpaper cannot OOM. Corrupt/unsupported files show a clear
+error and leave the previous picture untouched.
+
 ## Layout (v2.5.1) — crash + brush size fix
 
 App no longer exits after loading: settings load falls back on corrupt/

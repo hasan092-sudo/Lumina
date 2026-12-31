@@ -76,16 +76,115 @@ object WallpaperStore {
 
     /** Decode a file capped to [maxW]x[maxH] (sampled) — a huge saved
      * photo/video frame decoded full-size was an OOM crash on load. */
-    internal fun decodeCapped(file: File, maxW: Int = 1440, maxH: Int = 2560): Bitmap? =
+    /** Power-of-two sample so a [w]x[h] image decodes within the cap. */
+    internal fun sampleSizeFor(w: Int, h: Int, maxW: Int = 1440, maxH: Int = 2560): Int {
+        var sample = 1
+        while (w / sample > maxW || h / sample > maxH) sample *= 2
+        return sample
+    }
+
+    /** Exact-fit downscale (sampled decode can still overshoot the cap). */
+    internal fun fitWithin(bmp: Bitmap, maxW: Int = 1440, maxH: Int = 2560): Bitmap {
+        if (bmp.width <= maxW && bmp.height <= maxH) return bmp
+        val scale = min(maxW.toFloat() / bmp.width, maxH.toFloat() / bmp.height)
+        val out = Bitmap.createScaledBitmap(bmp,
+            max(1, (bmp.width * scale).toInt()), max(1, (bmp.height * scale).toInt()), true)
+        if (out !== bmp) bmp.recycle()
+        return out
+    }
+
+    internal fun decodeCapped(file: File, maxW: Int = 1440, maxH: Int = 2560): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(file.absolutePath, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            // HEIC/HEIF original: display-decode via ImageDecoder.
+            if (android.os.Build.VERSION.SDK_INT < 28) return null
+            var s = 1
+            while (s <= 128) {
+                try {
+                    val bmp = android.graphics.ImageDecoder.decodeBitmap(
+                        android.graphics.ImageDecoder.createSource(file)) { decoder, info, _ ->
+                        decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                        decoder.setTargetSampleSize(
+                            max(s, sampleSizeFor(info.size.width, info.size.height, maxW, maxH)))
+                    }
+                    return fitWithin(bmp, maxW, maxH)
+                } catch (e: OutOfMemoryError) { s *= 2 }
+                catch (e: Throwable) { return null }
+            }
+            return null
+        }
+        var sample = sampleSizeFor(bounds.outWidth, bounds.outHeight, maxW, maxH)
+        // OOM-safe: keep doubling the sample until it fits in memory.
+        while (sample <= 128) {
+            try {
+                val bmp = BitmapFactory.decodeFile(file.absolutePath,
+                    BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+                return fitWithin(bmp, maxW, maxH)
+            } catch (e: OutOfMemoryError) { sample *= 2 }
+            catch (e: Throwable) { return null }
+        }
+        return null
+    }
+
+    /** EXIF-rotate a display bitmap decoded from the stored original. */
+    internal fun exifRotatedFile(file: File, bmp: Bitmap): Bitmap =
         runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+            val exif = file.inputStream().use { android.media.ExifInterface(it) }
+            val deg = when (exif.getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL)) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+            if (deg == 0f) bmp else Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height,
+                android.graphics.Matrix().apply { postRotate(deg) }, true)
+                .also { if (it !== bmp) bmp.recycle() }
+        }.getOrDefault(bmp)
+
+    /** Decode a picked image of ANY size/format capped to 1440x2560.
+     * Primary: sampled BitmapFactory (JPEG/PNG/WebP) + manual EXIF.
+     * Fallback: ImageDecoder (HEIC/HEIF and anything BitmapFactory
+     * rejects — those used to be silently refused / crash upload). */
+    internal fun decodeUriCapped(context: Context, uri: Uri): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds) }
+        }
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            var sample = sampleSizeFor(bounds.outWidth, bounds.outHeight)
+            while (sample <= 128) {
+                try {
+                    val bmp = context.contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null,
+                            BitmapFactory.Options().apply { inSampleSize = sample })
+                    } ?: break
+                    return fitWithin(exifRotated(context, uri, bmp))
+                } catch (e: OutOfMemoryError) { sample *= 2 }
+                catch (e: Throwable) { break }
+            }
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
             var sample = 1
-            while (bounds.outWidth / sample > maxW || bounds.outHeight / sample > maxH) sample *= 2
-            BitmapFactory.decodeFile(file.absolutePath,
-                BitmapFactory.Options().apply { inSampleSize = sample })
-        }.getOrNull()
+            while (sample <= 128) {
+                try {
+                    val source = android.graphics.ImageDecoder.createSource(
+                        context.contentResolver, uri)
+                    val bmp = android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                        decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                        decoder.setTargetSampleSize(
+                            max(sample, sampleSizeFor(info.size.width, info.size.height)))
+                    }
+                    return fitWithin(bmp)
+                } catch (e: OutOfMemoryError) { sample *= 2 }
+                catch (e: Throwable) { return null }
+            }
+        }
+        return null
+    }
 
     fun saveMask(context: Context, wallpaperId: String, mask: Bitmap) {
         // Atomic: write temp then rename, so an interrupted/concurrent
@@ -115,23 +214,50 @@ object WallpaperStore {
                 android.graphics.Matrix().apply { postRotate(deg) }, true)
         }.getOrDefault(bmp)
 
-    /** Copy a picked photo into app storage (downscaled) so it survives. Returns true on success. */
-    fun saveCustom(context: Context, uri: Uri): Boolean = runCatching {
-        context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val input = context.contentResolver.openInputStream(uri) ?: return false
+    /** Copy a picked photo into app storage so it survives. The ORIGINAL
+     * file is stored byte-for-byte — never shrunk, never recompressed,
+     * quality identical whatever size he gives. Only display decoding
+     * is sampled to screen resolution (decodeCapped), so a huge image
+     * cannot OOM the editor/wallpaper. Any size/format; never throws.
+     * Call OFF the main thread. (Photo-picker URIs are not persistable
+     * — asking threw and the whole upload silently failed.) */
+    fun saveCustom(context: Context, uri: Uri): Boolean {
+        // Validate it is a real image first (header only, no full decode),
+        // so a corrupt/unsupported file gives an error, not a crash, and
+        // the previous picture is left untouched.
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        input.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
-        var sample = 1
-        while (bounds.outWidth / sample > 1440 || bounds.outHeight / sample > 2560) sample *= 2
-        val bmp = context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-        } ?: return false
-        FileOutputStream(customFile(context)).use {
-            exifRotated(context, uri, bmp).compress(Bitmap.CompressFormat.JPEG, 90, it) }
-        cacheKey = null; blurKey = null
-        true
-    }.getOrDefault(false)
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds) }
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            // Formats BitmapFactory cannot read (HEIC/HEIF): verify via
+            // ImageDecoder at a tiny sample instead of refusing the file.
+            val ok = android.os.Build.VERSION.SDK_INT >= 28 && runCatching {
+                val source = android.graphics.ImageDecoder.createSource(
+                    context.contentResolver, uri)
+                android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.setTargetSampleSize(
+                        sampleSizeFor(info.size.width, info.size.height, 64, 64))
+                }.recycle()
+                true
+            }.getOrDefault(false)
+            if (!ok) return false
+        }
+        return try {
+            val target = customFile(context)
+            val tmp = File(target.parentFile, target.name + ".tmp")
+            val input = context.contentResolver.openInputStream(uri) ?: return false
+            input.use { inp ->
+                FileOutputStream(tmp).use { out -> inp.copyTo(out, 64 * 1024) }
+            }
+            if (tmp.length() == 0L) { tmp.delete(); return false }
+            if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true); tmp.delete() }
+            cacheKey = null; blurKey = null
+            true
+        } catch (e: Throwable) { false }
+    }
 
     fun bitmap(context: Context, settings: LuminaSettings): Bitmap {
         val key = settings.wallpaperId + ":" + settings.generativeTheme + ":" + settings.variation +
@@ -141,7 +267,12 @@ object WallpaperStore {
             when {
                 settings.wallpaperId == "generative" -> Generative.generate(settings.generativeTheme)
                 settings.wallpaperId == "custom" && customFile(context).exists() ->
-                    decodeCapped(customFile(context)) ?: generate(BUILTIN_WALLPAPERS[0])
+                    // Stored original is untouched; display decode is
+                    // sampled to screen size and EXIF-rotated here.
+                    decodeCapped(customFile(context))
+                        ?.let { exifRotatedFile(customFile(context), it) }
+                        ?.let { fitWithin(it) }
+                        ?: generate(BUILTIN_WALLPAPERS[0])
                 else -> generate(BUILTIN_WALLPAPERS.firstOrNull { it.id == settings.wallpaperId } ?: BUILTIN_WALLPAPERS[0])
             }
         }.getOrElse { generate(BUILTIN_WALLPAPERS[0]) }

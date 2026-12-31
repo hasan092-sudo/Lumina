@@ -143,10 +143,23 @@ private fun LuminaSettings.wiggleOnly() = copy(
 @Composable
 private fun PickPicture(settings: LuminaSettings, onPick: (LuminaSettings) -> Unit) {
     val context = LocalContext.current
+    var importing by remember { mutableStateOf(false) }
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        if (uri != null && WallpaperStore.saveCustom(context, uri)) {
-            onPick(PhotoApply.applied(settings))
+        if (uri != null && !importing) {
+            // Import OFF the main thread: a big picture decoded/copied
+            // on the UI thread froze and crashed the app.
+            importing = true
+            Thread {
+                val ok = WallpaperStore.saveCustom(context, uri)
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    importing = false
+                    if (ok) onPick(PhotoApply.applied(settings))
+                    else Toast.makeText(context,
+                        "Could not load that picture. Try another one.",
+                        Toast.LENGTH_LONG).show()
+                }
+            }.start()
         }
     }
     Column(Modifier.fillMaxSize().statusBarsPadding()
@@ -172,11 +185,16 @@ private fun PickPicture(settings: LuminaSettings, onPick: (LuminaSettings) -> Un
             .semantics { contentDescription = "Your photo" }
             .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_image), null, tint = Color.White,
-                modifier = Modifier.size(26.dp))
+            if (importing) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    color = Color.White, modifier = Modifier.size(26.dp))
+            } else {
+                Icon(painterResource(R.drawable.ic_image), null, tint = Color.White,
+                    modifier = Modifier.size(26.dp))
+            }
             Spacer(Modifier.width(14.dp))
-            Text("Your photo", fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                color = Color.White)
+            Text(if (importing) "Loading picture…" else "Your photo",
+                fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
         }
         Spacer(Modifier.height(16.dp))
         BUILTIN_WALLPAPERS.chunked(3).forEach { row ->

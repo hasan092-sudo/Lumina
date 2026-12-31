@@ -115,6 +115,40 @@ class OneUiTest {
         WallpaperStore.customFile(context).delete()
     }
 
+    @Test fun bigImageImportKeepsOriginalAndNeverCrashes() {
+        // v2.5.2: any-size upload; stored file = original byte-for-byte
+        // (same dimensions, same quality), display decode capped.
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        // Sample math for a huge 12000x9000 image fits the display cap.
+        val s = WallpaperStore.sampleSizeFor(12000, 9000)
+        assertTrue(12000 / s <= 1440 && 9000 / s <= 2560)
+        // Real large photo: stored bytes identical to source bytes.
+        val src = java.io.File(context.cacheDir, "big-src.jpg")
+        val big = Bitmap.createBitmap(4000, 3000, Bitmap.Config.ARGB_8888)
+        big.eraseColor(Color.rgb(20, 120, 200))
+        src.outputStream().use { big.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        big.recycle()
+        assertTrue(WallpaperStore.saveCustom(context, android.net.Uri.fromFile(src)))
+        val stored = WallpaperStore.customFile(context)
+        assertTrue("original preserved byte-for-byte",
+            src.readBytes().contentEquals(stored.readBytes()))
+        val bounds = android.graphics.BitmapFactory.Options()
+            .apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(stored.absolutePath, bounds)
+        assertEquals(4000, bounds.outWidth); assertEquals(3000, bounds.outHeight)
+        // Display bitmap is capped to screen size, no OOM.
+        val disp = WallpaperStore.bitmap(context,
+            LuminaSettings(wallpaperId = "custom", mediaRev = 424242L))
+        assertTrue(disp.width <= 1440 && disp.height <= 2560)
+        // Corrupt file: clear failure, previous picture untouched.
+        val bad = java.io.File(context.cacheDir, "bad.jpg")
+        bad.writeBytes(ByteArray(8192) { 0x41 })
+        val before = stored.readBytes()
+        assertTrue(!WallpaperStore.saveCustom(context, android.net.Uri.fromFile(bad)))
+        assertTrue(before.contentEquals(stored.readBytes()))
+        src.delete(); bad.delete(); stored.delete()
+    }
+
     @Test fun labelStickersAndPresetsExist() {
         assertTrue(StickerLogic.NAMES.contains("Label: Love"))
         val decoded = StickerLogic.decode("10,0.5,0.5,1.0,0.0")
