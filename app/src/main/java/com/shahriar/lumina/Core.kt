@@ -35,7 +35,7 @@ data class LuminaSettings(
     val tiltSensitivity: Float = 1f,      // 0.3..2
     val refraction: Float = 0.6f,         // 0..1 dynamic-effect refraction
     val dynamicEffect: Int = 4,           // 0 None,1 Water Drop,2 Waves,3 Liquid Glass,4 Wiggle,5 Glint,6 Glowing
-    val effectArea: Int = 0,              // 0 Full screen, 1 Custom brush mask
+    val effectArea: Int = 0,              // 0 Full image, 1 Custom, 2 Subject, 3 Background (brush mask)
     val wiggleStrength: Float = 0.75f,    // 0..1 jelly deformation amount (obvious by default)
     val wiggleBounciness: Float = 0.7f,   // 0..1, higher = more wobbles before settling
     val glintIntensity: Float = 0.7f,     // 0..1 holographic sheen strength
@@ -111,7 +111,7 @@ data class LuminaSettings(
         wallpaperOffsetY = wallpaperOffsetY.coerceIn(-0.3f, 0.3f),
         tiltSensitivity = tiltSensitivity.coerceIn(0.3f, 2f),
         refraction = refraction.coerceIn(0f, 1f),
-        dynamicEffect = dynamicEffect.coerceIn(0, 6), effectArea = effectArea.coerceIn(0, 1),
+        dynamicEffect = dynamicEffect.coerceIn(0, 6), effectArea = effectArea.coerceIn(0, 3),
         wiggleStrength = wiggleStrength.coerceIn(0f, 1f),
         wiggleBounciness = wiggleBounciness.coerceIn(0f, 1f),
         glintIntensity = glintIntensity.coerceIn(0f, 1f),

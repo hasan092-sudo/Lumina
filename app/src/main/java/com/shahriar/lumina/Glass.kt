@@ -343,7 +343,7 @@ fun GlassClock(
     val paints = remember { GlassPaints() }
     val mesh = remember { WiggleMesh() }
     val weights = remember(mask, maskVersion, settings.effectArea) {
-        if (mask != null && settings.effectArea == 1) maskWeights(mask, mesh.cols, mesh.rows) else null
+        if (mask != null && settings.effectArea in 1..3) maskWeights(mask, mesh.cols, mesh.rows, settings.effectArea == 3) else null
     }
     val stickers = remember(settings.stickerData) { StickerLogic.decode(settings.stickerData) }
     ComposeCanvas(modifier) {

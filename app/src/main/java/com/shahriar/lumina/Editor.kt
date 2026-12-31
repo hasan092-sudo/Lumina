@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -99,6 +100,15 @@ class MaskHolder(val bitmap: Bitmap) {
         canvas.drawCircle(MaskLogic.toMaskX(fx), MaskLogic.toMaskY(fy),
             MaskLogic.brushRadius(brushSize), paint)
         version++
+    }
+    /** Paint a continuous stroke segment (drag events are sparse). */
+    fun paintLine(x0: Float, y0: Float, x1: Float, y1: Float,
+                  brushSize: Float, eraser: Boolean) {
+        val steps = maxOf(1, (kotlin.math.hypot(x1 - x0, y1 - y0) * 60).toInt())
+        for (i in 0..steps) {
+            val t = i.toFloat() / steps
+            paint(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, brushSize, eraser)
+        }
     }
     fun clear() {
         AndroidCanvas(bitmap).drawColor(AndroidColor.TRANSPARENT, PorterDuff.Mode.CLEAR)
@@ -184,19 +194,28 @@ fun CanvasPreview(
                                     .coerceIn(-0.3f, 0.3f),
                             ))
                         }
-                        PreviewGesture.Brush -> detectDragGestures(
-                            onDragStart = { pos ->
-                                if (previewSize.width > 0) holder.paint(
-                                    pos.x / previewSize.width, pos.y / previewSize.height,
-                                    brushSize, eraser)
-                            },
-                            onDragEnd = { holder.save(context, settings.wallpaperId) },
-                            onDragCancel = { holder.save(context, settings.wallpaperId) },
-                        ) { change, _ ->
-                            change.consume()
-                            if (previewSize.width > 0) holder.paint(
-                                change.position.x / previewSize.width,
-                                change.position.y / previewSize.height, brushSize, eraser)
+                        PreviewGesture.Brush -> {
+                            var last: Offset? = null
+                            detectDragGestures(
+                                onDragStart = { pos ->
+                                    last = pos
+                                    if (previewSize.width > 0) holder.paint(
+                                        pos.x / previewSize.width, pos.y / previewSize.height,
+                                        brushSize, eraser)
+                                },
+                                onDragEnd = { last = null; holder.save(context, settings.wallpaperId) },
+                                onDragCancel = { last = null; holder.save(context, settings.wallpaperId) },
+                            ) { change, _ ->
+                                change.consume()
+                                if (previewSize.width > 0) {
+                                    val from = last ?: change.position
+                                    holder.paintLine(
+                                        from.x / previewSize.width, from.y / previewSize.height,
+                                        change.position.x / previewSize.width,
+                                        change.position.y / previewSize.height, brushSize, eraser)
+                                    last = change.position
+                                }
+                            }
                         }
                         PreviewGesture.DecorateDrag -> detectDragGestures { change, drag ->
                             change.consume()
@@ -240,7 +259,7 @@ fun CanvasPreview(
                 dateText = if (settings.showDate) ClockFormat.date(now, long = true) else null,
                 amPm = if (settings.hour24) null else ClockFormat.amPm(now.hour),
                 progress = if (aodPage) 0f else 1f, sweep = -1f, modifier = Modifier.fillMaxSize(),
-                mask = if (settings.effectArea == 1 || settings.depthEnabled) holder.bitmap else null,
+                mask = if (settings.effectArea in 1..3 || settings.depthEnabled) holder.bitmap else null,
                 // While brushing, don't recompute mask weights per stroke
                 // event (jank); they refresh when the brush screen closes.
                 maskVersion = if (gesture == PreviewGesture.Brush) 0 else holder.version,
@@ -258,10 +277,20 @@ fun CanvasPreview(
                 }
             }
             if (gesture == PreviewGesture.Brush) {
-                Image(holder.bitmap.asImageBitmap(), contentDescription = "Painted effect area",
-                    contentScale = ContentScale.FillBounds,
-                    colorFilter = ColorFilter.tint(Color(0xFF22D3EE)),
-                    modifier = Modifier.fillMaxSize().alpha(0.38f))
+                // Drawn in the draw phase keyed on holder.version: the mask
+                // bitmap is mutated in place, so an Image would keep showing
+                // the stale frame ("dagano jai na" — nothing appeared).
+                Canvas(Modifier.fillMaxSize()
+                    .semantics { contentDescription = "Painted effect area" }) {
+                    @Suppress("UNUSED_EXPRESSION") holder.version
+                    val paint = AndroidPaint().apply {
+                        alpha = 120
+                        colorFilter = android.graphics.PorterDuffColorFilter(
+                            0xFF22D3EE.toInt(), PorterDuff.Mode.SRC_IN)
+                    }
+                    drawContext.canvas.nativeCanvas.drawBitmap(holder.bitmap, null,
+                        android.graphics.RectF(0f, 0f, size.width, size.height), paint)
+                }
             }
             if (hint != null) {
                 // Below the top bar, clear of the date line above the clock.

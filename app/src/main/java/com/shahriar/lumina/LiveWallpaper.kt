@@ -229,10 +229,10 @@ class LuminaWallpaperService : WallpaperService() {
             loadedMediaKey = LiveWallpaperLogic.mediaKey(settings)
             wallpaper = WallpaperStore.bitmap(ctx, settings)
             blurred = WallpaperStore.blurred(ctx, settings)
-            mask = if (settings.effectArea == 1 || settings.depthEnabled)
+            mask = if (settings.effectArea in 1..3 || settings.depthEnabled)
                 WallpaperStore.loadMask(ctx, settings.wallpaperId) else null
-            weights = if (mask != null && settings.effectArea == 1)
-                maskWeights(mask!!, mesh.cols, mesh.rows) else null
+            weights = if (mask != null && settings.effectArea in 1..3)
+                maskWeights(mask!!, mesh.cols, mesh.rows, settings.effectArea == 3) else null
             flipBitmaps = if (settings.wallpaperSource == 1)
                 (0 until WallpaperStore.flipCount(ctx))
                     .mapNotNull { WallpaperStore.flipBitmap(ctx, it) }

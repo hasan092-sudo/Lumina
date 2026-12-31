@@ -39,16 +39,16 @@ rm -f "$HOME/workspace/your_files"/Lumina-*.apk
   --key-pass "pass:$(cat "$KEYDIR/keystore-password.txt")" \
   --min-sdk-version 21 \
   --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
-  --out "$HOME/workspace/your_files/Lumina-2.3.0.apk" /tmp/lumina-aligned.apk
+  --out "$HOME/workspace/your_files/Lumina-2.4.0.apk" /tmp/lumina-aligned.apk
 VERIFY_OUT=$("$BT/apksigner" verify --verbose --min-sdk-version 21 \
-  "$HOME/workspace/your_files/Lumina-2.3.0.apk" 2>/dev/null)
+  "$HOME/workspace/your_files/Lumina-2.4.0.apk" 2>/dev/null)
 echo "$VERIFY_OUT"
 for scheme in v1 v2 v3; do
   echo "$VERIFY_OUT" | grep -q "Verified using $scheme scheme.*: true" || {
     echo "SIGNING GATE FAILED: $scheme scheme not verified"; exit 1; }
 done
 echo "SIGNING GATE OK: v1+v2+v3 all verified"
-"$BT/aapt" dump badging "$HOME/workspace/your_files/Lumina-2.3.0.apk"
-"$BT/aapt" dump permissions "$HOME/workspace/your_files/Lumina-2.3.0.apk"
-ls -lh "$HOME/workspace/your_files/Lumina-2.3.0.apk"
-sha256sum "$HOME/workspace/your_files/Lumina-2.3.0.apk"
+"$BT/aapt" dump badging "$HOME/workspace/your_files/Lumina-2.4.0.apk"
+"$BT/aapt" dump permissions "$HOME/workspace/your_files/Lumina-2.4.0.apk"
+ls -lh "$HOME/workspace/your_files/Lumina-2.4.0.apk"
+sha256sum "$HOME/workspace/your_files/Lumina-2.4.0.apk"

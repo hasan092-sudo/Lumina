@@ -450,98 +450,87 @@ class UiTest {
         assertFalse("Lumina must have no internet permission", perms.contains("android.permission.INTERNET"))
     }
 
-    // v2.0 video arrangement: gallery -> editor -> panels.
-    @Test fun galleryScreenshotAndCategoryTap() {
+    // v2.4 final scope: select picture -> Wiggle editor -> Apply. Nothing else.
+    @Test fun pickPictureWiggleEditorApplyNotClipped() {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent { LuminaTheme { LuminaShell() } }
         composeRule.mainClock.advanceTimeBy(6000)
-        composeRule.onRoot().captureRoboImage(File(shotDir, "gallery.png"))
-        composeRule.onAllNodesWithText("More themes").fetchSemanticsNodes().let { assertTrue(it.size >= 2) } // title + floating pill (video)
-        listOf("Albums", "Wiggle", "Flip cards", "Glint", "Origin sticker",
-            "Colorful photos", "Film filter").forEach {
-            composeRule.onNodeWithContentDescription("Category $it").assertExists() }
-        composeRule.onNodeWithText("OriginOS").assertExists()
-        composeRule.onRoot().captureRoboImage(File(shotDir, "gallery.png"))
-        composeRule.onNodeWithContentDescription("Category Wiggle").performClick()
+        composeRule.onNodeWithText("Select picture").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Your photo").assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage(File(shotDir, "pick-picture.png"))
+        // No other feature entry points anywhere.
+        listOf("Combinations", "Wallpapers", "Depth effect", "More themes",
+            "Add widgets").forEach {
+            composeRule.onNodeWithContentDescription(it).assertDoesNotExist() }
+        composeRule.onAllNodesWithText("Aurora Violet").fetchSemanticsNodes()
+        composeRule.onNodeWithContentDescription("Picture Aurora Violet").performClick()
         composeRule.mainClock.advanceTimeBy(3000)
-        composeRule.onNodeWithText("Lock screen").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Panel Decoration").assertExists()
-        composeRule.onRoot().captureRoboImage(File(shotDir, "editor-decoration.png"))
-        // X closes panel back to editor; bottom button switches panel.
-        composeRule.onNodeWithContentDescription("Close panel").performClick()
+        composeRule.onNodeWithText("Decoration").assertIsDisplayed()
+        composeRule.onNodeWithText("Effect area").assertIsDisplayed()
+        listOf("Custom", "Subject", "Background", "Full image").forEach {
+            composeRule.onNodeWithContentDescription("Effect area $it").assertIsDisplayed() }
+        composeRule.onNodeWithContentDescription("Refraction").assertIsDisplayed()
+        // Apply fully inside the screen (was clipped to "App").
+        val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        val apply = composeRule.onNodeWithContentDescription("Apply wallpaper")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("Apply right edge ${apply.right} > root ${root.width}",
+            apply.right <= root.width && apply.left >= 0f)
+        composeRule.onNodeWithText("Apply").assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage(File(shotDir, "editor-wiggle-area.png"))
+        // Dynamic effects: Wiggle only, one slider.
+        composeRule.onNodeWithContentDescription("Panel tab Dynamic effects").performClick()
         composeRule.mainClock.advanceTimeBy(2000)
-        composeRule.onNodeWithContentDescription("Combinations").performClick()
-        composeRule.mainClock.advanceTimeBy(2000)
-        composeRule.onNodeWithText("Select combination").assertIsDisplayed()
-        composeRule.onRoot().captureRoboImage(File(shotDir, "editor-combinations.png"))
-        // Cancel discards back to gallery.
+        composeRule.onNodeWithContentDescription("Effect area Wiggle").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Wiggle strength").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Bounciness").assertDoesNotExist()
+        composeRule.onRoot().captureRoboImage(File(shotDir, "editor-wiggle-dynamic.png"))
+        // Cancel back to picture select.
         composeRule.onNodeWithContentDescription("Cancel editing").performClick()
         composeRule.mainClock.advanceTimeBy(2000)
-        composeRule.onAllNodesWithText("More themes")[0].assertIsDisplayed()
+        composeRule.onNodeWithText("Select picture").assertIsDisplayed()
     }
 
-    @Test fun editorPagesAndPanelsScreenshot() {
+    @Test fun brushPaintsVisiblyAndStays() {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent { LuminaTheme { LuminaShell(startInEditor = true) } }
         composeRule.mainClock.advanceTimeBy(4000)
-        composeRule.onNodeWithText("Lock screen").assertIsDisplayed()
-        listOf("Combinations", "Wallpapers", "Decoration", "Depth effect").forEach {
-            composeRule.onNodeWithContentDescription(it).assertIsDisplayed() }
-        composeRule.onNodeWithContentDescription("Preview — tilt your device").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Add widgets").assertExists()
-        composeRule.onRoot().captureRoboImage(File(shotDir, "editor-lock.png"))
-        composeRule.onNodeWithContentDescription("Next page").performClick()
-        composeRule.mainClock.advanceTimeBy(2000)
-        composeRule.onNodeWithText("Home screen").assertIsDisplayed()
-        composeRule.onRoot().captureRoboImage(File(shotDir, "editor-home.png"))
-        composeRule.onNodeWithContentDescription("Next page").performClick()
-        composeRule.mainClock.advanceTimeBy(2000)
-        composeRule.onNodeWithText("AOD").assertIsDisplayed()
-        composeRule.onRoot().captureRoboImage(File(shotDir, "editor-aod.png"))
-        composeRule.onNodeWithContentDescription("Wallpapers").performClick()
-        composeRule.mainClock.advanceTimeBy(2000)
-        composeRule.onNodeWithText("Select wallpaper").assertIsDisplayed()
-        composeRule.onNodeWithText("Suggest").assertExists()
-        composeRule.onRoot().captureRoboImage(File(shotDir, "editor-wallpapers.png"))
-    }
-
-    @Test fun clockWidgetsShortcutsPanelsTapThrough() {
-        composeRule.mainClock.autoAdvance = false
-        composeRule.setContent { LuminaTheme {
-            LuminaShell(startInEditor = true, startPanel = EditorPanel.Clock) } }
-        composeRule.mainClock.advanceTimeBy(4000)
-        composeRule.onNodeWithText("Font and colour").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Clock font Serif").performScrollTo().performClick()
-        composeRule.onNodeWithContentDescription("Panel tab Style").performClick()
-        composeRule.mainClock.advanceTimeBy(1000)
-        composeRule.onNodeWithContentDescription("Clock style Analog").performScrollTo().performClick()
-        composeRule.onRoot().captureRoboImage(File(shotDir, "panel-clock.png"))
-    }
-
-    @Test fun brushEdgeStrokeStaysInBrushMode() {
-        // Regression: brushing near edges exited (swipe-back stole strokes).
-        composeRule.mainClock.autoAdvance = false
-        composeRule.setContent { LuminaTheme {
-            LuminaShell(startInEditor = true, startPanel = EditorPanel.Depth) } }
-        composeRule.mainClock.advanceTimeBy(4000)
-        composeRule.onNodeWithContentDescription("Brush my subject")
+        composeRule.onNodeWithContentDescription("Effect area Custom")
             .assertIsDisplayed().performClick()
         composeRule.mainClock.advanceTimeBy(1500)
         composeRule.onNodeWithContentDescription("Done brush").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Brush size").assertIsDisplayed()
         val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
         composeRule.onNodeWithContentDescription("Live preview")
             .performTouchInput {
-                swipe(start = androidx.compose.ui.geometry.Offset(6f, root.height * 0.3f),
-                    end = androidx.compose.ui.geometry.Offset(root.width * 0.5f, root.height * 0.3f),
-                    durationMillis = 400)
+                swipe(start = androidx.compose.ui.geometry.Offset(root.width * 0.25f, root.height * 0.35f),
+                    end = androidx.compose.ui.geometry.Offset(root.width * 0.75f, root.height * 0.35f),
+                    durationMillis = 500)
             }
         composeRule.mainClock.advanceTimeBy(1000)
-        // Still in brush screen, not exited to gallery/editor.
+        composeRule.onNodeWithContentDescription("Painted effect area").assertExists()
         composeRule.onNodeWithContentDescription("Done brush").assertIsDisplayed()
-        composeRule.onNodeWithText("More themes").assertDoesNotExist()
+        composeRule.onRoot().captureRoboImage(File(shotDir, "brush-painted.png"))
         composeRule.onNodeWithContentDescription("Done brush").performClick()
         composeRule.mainClock.advanceTimeBy(1000)
-        composeRule.onNodeWithText("Lock screen").assertIsDisplayed()
+        composeRule.onNodeWithText("Decoration").assertIsDisplayed()
+    }
+
+    @Test fun maskHolderPaintEraseCoverage() {
+        val bmp = android.graphics.Bitmap.createBitmap(
+            MaskLogic.MASK_W, MaskLogic.MASK_H, android.graphics.Bitmap.Config.ARGB_8888)
+        val holder = MaskHolder(bmp)
+        assertEquals(0f, holder.coverage(), 0.001f)
+        holder.paintLine(0.2f, 0.5f, 0.8f, 0.5f, 0.45f, eraser = false)
+        val painted = holder.coverage()
+        assertTrue("painted coverage $painted", painted > 0.01f)
+        holder.paintLine(0.2f, 0.5f, 0.8f, 0.5f, 0.45f, eraser = true)
+        assertTrue(holder.coverage() < painted * 0.2f)
+        // Background area inverts weights: painted = still, unpainted = wiggle.
+        holder.paint(0.5f, 0.5f, 0.45f, eraser = false)
+        val inv = maskWeights(bmp, 20, 34, invert = true)
+        val normal = maskWeights(bmp, 20, 34)
+        assertTrue(inv[17 * 21 + 10] < normal[17 * 21 + 10])
     }
 
     @Test fun lockClockDigitsNoOverlapScreenshot() {

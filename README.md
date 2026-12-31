@@ -5,6 +5,20 @@ OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects,
 plus the Samsung One UI lock-screen feature set, to any phone. All effects
 are original code; no copied assets or branding. No internet permission.
 
+## Layout (v2.4.0) — picture + Wiggle only (Shahriar's final scope)
+
+"Khali ami pic select korbo ar oikhane wiggle effect bosabo ar kisu na."
+Select picture (your photo or a built-in picture) → Wiggle editor: clean
+picture card (no clock/date/widgets/shortcuts — phone's own clock runs),
+Decoration panel with Effect area (Custom/Subject/Background/Full image
+tiles + refraction slider) and Dynamic effects (Wiggle + strength slider),
+brush screen (Cancel/Done, brush size, eraser) where the painted area is
+exactly where Wiggle happens — visibly painted in real time, same area in
+the live wallpaper with touch/shake/tilt. Apply sets the live wallpaper.
+All other panels/categories removed from the interface. Fixes from his
+v2.3.0 recording: Apply no longer clipped, single sliders (no stacked
+second slider), panel content fully visible, fake home icon grid gone.
+
 ## Layout (v2.3.0) — exactly the video, own additions removed
 
 Decoration panel shows ONLY Effect area | Dynamic effects; gallery is

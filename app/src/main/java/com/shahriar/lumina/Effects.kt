@@ -28,7 +28,7 @@ internal fun drawDynamicEffect(
     mask: Bitmap?, baseDx: Float, baseDy: Float, zoom: Float,
 ) {
     val amp = (0.35f + settings.refraction) * (1f + impulse * 1.6f)
-    val layer = if (mask != null && settings.effectArea == 1) c.saveLayer(0f, 0f, w, h, null) else -1
+    val layer = if (mask != null && settings.effectArea in 1..3) c.saveLayer(0f, 0f, w, h, null) else -1
     when (settings.dynamicEffect) {
         1 -> { // Water Drop
             val drops = arrayOf(
@@ -129,7 +129,7 @@ internal fun drawDynamicEffect(
         }
     }
     if (layer >= 0 && mask != null) {
-        paints.maskPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        paints.maskPaint.xfermode = PorterDuffXfermode(if (settings.effectArea == 3) PorterDuff.Mode.DST_OUT else PorterDuff.Mode.DST_IN)
         c.drawBitmap(mask, null, RectF(0f, 0f, w, h), paints.maskPaint)
         paints.maskPaint.xfermode = null
         c.restoreToCount(layer)
@@ -191,14 +191,15 @@ internal fun drawWiggleWallpaper(
 }
 
 /** Per-vertex mask weights with feathered edges (blurred grid). */
-internal fun maskWeights(mask: Bitmap, cols: Int, rows: Int): FloatArray {
+internal fun maskWeights(mask: Bitmap, cols: Int, rows: Int, invert: Boolean = false): FloatArray {
     val px = IntArray(mask.width * mask.height)
     mask.getPixels(px, 0, mask.width, 0, 0, mask.width, mask.height)
     var weights = FloatArray((cols + 1) * (rows + 1))
     for (row in 0..rows) for (col in 0..cols) {
         val mx = (col.toFloat() / cols * (mask.width - 1)).toInt()
         val my = (row.toFloat() / rows * (mask.height - 1)).toInt()
-        weights[row * (cols + 1) + col] = (px[my * mask.width + mx] ushr 24) / 255f
+        val a = (px[my * mask.width + mx] ushr 24) / 255f
+        weights[row * (cols + 1) + col] = if (invert) 1f - a else a
     }
     // Two box-blur passes over the grid = feathered falloff, no hard seams.
     repeat(2) {
