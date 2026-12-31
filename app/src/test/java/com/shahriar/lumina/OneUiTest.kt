@@ -13,23 +13,23 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class OneUiTest {
-    @Test fun framingFitsWholePhotoNoAutoCropZoom() {
-        // Portrait photo on tall screen: whole photo visible, no crop.
-        val r = Framing.rect(900, 1600, 1080f, 2400f, 1f, 0f, 0f, fitWhole = true)
-        assertTrue(r.left >= -0.5f && r.right <= 1080.5f)
-        assertTrue(r.top >= -0.5f && r.bottom <= 2400.5f)
-        assertEquals(900f / 1600f, r.width() / r.height(), 0.01f)
-        // Landscape + square also fit whole.
-        for ((bw, bh) in listOf(1600 to 900, 1000 to 1000, 720 to 1280)) {
-            val f = Framing.rect(bw, bh, 1080f, 2400f, 1f, 0f, 0f, fitWhole = true)
-            assertTrue("$bw x $bh must fit", f.left >= -0.5f && f.right <= 1080.5f &&
-                f.top >= -0.5f && f.bottom <= 2400.5f)
+    @Test fun framingCoverFillsScreenNoBlurBands() {
+        // v2.5.5: picture COVERS the screen — no letterbox blur bands
+        // top/bottom in editor or wallpaper, any aspect.
+        for ((bw, bh) in listOf(900 to 1600, 1600 to 900, 1000 to 1000, 720 to 1280)) {
+            val r = Framing.rect(bw, bh, 1080f, 2400f, 1f, 0f, 0f, fitWhole = false)
+            assertTrue("$bw x $bh must cover", r.left <= 0.5f && r.right >= 1079.5f &&
+                r.top <= 0.5f && r.bottom >= 2399.5f)
+            assertEquals(bw.toFloat() / bh, r.width() / r.height(), 0.01f)
         }
-        // Only manual pinch zoom enlarges.
-        val zoomed = Framing.rect(900, 1600, 1080f, 2400f, 1.5f, 0f, 0f, fitWhole = true)
-        assertTrue(zoomed.width() > r.width())
-        assertTrue(Framing.fitsWhole(LuminaSettings(wallpaperId = "custom")))
-        assertTrue(Framing.fitsWhole(LuminaSettings(wallpaperSource = 1)))
+        // Pan/parallax clamped: never opens an edge gap.
+        val panned = Framing.rect(900, 1600, 1080f, 2400f, 1f, 500f, -500f, fitWhole = false)
+        assertTrue(panned.left <= 0f && panned.right >= 1080f &&
+            panned.top <= 0f && panned.bottom >= 2400f)
+        // Pinch zoom enlarges beyond cover.
+        val zoomed = Framing.rect(900, 1600, 1080f, 2400f, 1.5f, 0f, 0f, fitWhole = false)
+        assertTrue(zoomed.width() > 1080f)
+        assertTrue(!Framing.fitsWhole(LuminaSettings(wallpaperId = "custom")))
     }
 
     @Test fun paletteSuggestAndGenerativeAreReal() {
@@ -266,11 +266,13 @@ class OneUiTest {
         // Corrupt huge header dimensions cannot loop sampleSize forever.
         assertTrue(WallpaperStore.sampleSizeFor(Int.MAX_VALUE, Int.MAX_VALUE) <= 128)
         assertEquals(1, WallpaperStore.sampleSizeFor(0, 0))
-        // Empty Custom mask = full-image fallback, not a dead effect.
+        // Empty Custom mask = perfectly still, NEVER full-image fallback
+        // (that jellied the whole picture when he painted his own area).
         val empty = Bitmap.createBitmap(MaskLogic.MASK_W, MaskLogic.MASK_H,
             Bitmap.Config.ARGB_8888)
-        assertTrue(maskWeights(empty, 20, 34) == null)
-        assertTrue(maskWeights(empty, 20, 34, invert = true) != null)
+        val emptyW = maskWeights(empty, 28, 48)
+        assertTrue(emptyW != null && emptyW.max() == 0f)
+        assertTrue(maskWeights(empty, 28, 48, invert = true) != null)
         // Truncated picture (valid header, cut body) refused on import,
         // previous picture untouched; new picture clears old mask.
         val src = java.io.File(context.cacheDir, "trunc-src.jpg")

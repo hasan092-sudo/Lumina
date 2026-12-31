@@ -15,6 +15,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,7 +51,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -118,13 +123,19 @@ fun LuminaShell(resumeTick: Int = 0, startInEditor: Boolean = false,
         // Picture+Wiggle scope: phone's own clock runs, no trigger service.
         runCatching { TriggerControl.stop(context) }
         brushScreen = false; editor.brushing = false; inEditor = false
-        runCatching { context.startActivity(setAsWallpaperIntent(context)) }
+        // Launch after the editor-exit transition settles, with no window
+        // animation: the system Apply sheet showed ghost/duplicated rows
+        // over our still-animating editor.
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+        runCatching { context.startActivity(setAsWallpaperIntent(context)
+            .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
             .onFailure {
                 runCatching { context.startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
                     .onFailure { Toast.makeText(context,
                         "Long-press the home screen and choose Lumina under Live wallpapers.",
                         Toast.LENGTH_LONG).show() }
             }
+        }, 380)
     }
     BackHandler(enabled = inEditor) {
         if (brushScreen) { brushScreen = false; editor.brushing = false } else cancel()
@@ -165,7 +176,7 @@ private fun LuminaSettings.wiggleOnly() = copy(
     stickerData = "", petEnabled = false, customText = "",
     filterIndex = 0, frameShape = 0, ambientWeather = 0, variation = 0,
     // Picture exactly as given: no legacy dim/zoom/crop darkening it.
-    dim = 0f, zoom = 1f, wallpaperOffsetX = 0f, wallpaperOffsetY = 0f,
+    dim = 0f, // zoom/offsets kept: his pinch crop of the cover-fit picture
     depthEnabled = effectArea == 2,
 ).coerced()
 
@@ -228,10 +239,11 @@ private fun PickPicture(settings: LuminaSettings, onPick: (LuminaSettings) -> Un
         Row(verticalAlignment = Alignment.CenterVertically) {
             LogoMark(Modifier.size(46.dp))
             Spacer(Modifier.width(12.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text("Select picture", fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                    color = Color.White)
-                Text("Wiggle effect on your picture", fontSize = 12.5.sp, color = Muted)
+                    color = Color.White, maxLines = 1, softWrap = false)
+                Text("Wiggle effect on your picture", fontSize = 12.5.sp, color = Muted,
+                    maxLines = 1, softWrap = false)
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -271,7 +283,7 @@ private fun PickPicture(settings: LuminaSettings, onPick: (LuminaSettings) -> Un
                         .clip(RoundedCornerShape(18.dp))
                         .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
                         .pressScale {
-                            onPick(settings.copy(wallpaperId = wp.id, wallpaperSource = 0))
+                            onPick(settings.copy(wallpaperId = wp.id, wallpaperSource = 0, effectArea = 1))
                         }
                         .semantics { contentDescription = "Picture ${wp.name}" }) {
                         Image(bmp.asImageBitmap(), wp.name, contentScale = ContentScale.Crop,
@@ -452,12 +464,62 @@ private fun AreaTile(label: String, selected: Boolean, modifier: Modifier,
                 RoundedCornerShape(16.dp)),
             contentAlignment = Alignment.Center) {
             if (label == "Wiggle") EffectTileArt(4, Modifier.fillMaxSize().padding(8.dp))
-            else Text(label.take(1), fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                color = Color.White)
+            else AreaTileArt(label, Modifier.fillMaxSize().padding(13.dp))
         }
         Spacer(Modifier.height(5.dp))
         Text(label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (selected) Color.White else Muted)
+    }
+}
+
+/** Original tile icons (video arrangement): brush / person / background
+ *  frame / full-image corners — drawn, no copied artwork, no letters. */
+@Composable
+private fun AreaTileArt(label: String, modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val ink = Color.White
+        val stroke = Stroke(width = w * 0.075f, cap = StrokeCap.Round)
+        when (label) {
+            "Custom" -> { // paint brush diagonal + droplet
+                drawLine(ink, Offset(w * 0.30f, h * 0.78f), Offset(w * 0.66f, h * 0.34f), w * 0.13f, StrokeCap.Round)
+                drawLine(ink, Offset(w * 0.66f, h * 0.34f), Offset(w * 0.80f, h * 0.16f), w * 0.075f, StrokeCap.Round)
+                drawCircle(ink, w * 0.10f, Offset(w * 0.24f, h * 0.84f))
+                drawCircle(ink.copy(alpha = 0.55f), w * 0.06f, Offset(w * 0.44f, h * 0.88f))
+            }
+            "Subject" -> { // person silhouette
+                drawCircle(ink, w * 0.17f, Offset(w * 0.5f, h * 0.32f))
+                val p = Path().apply {
+                    moveTo(w * 0.18f, h * 0.88f)
+                    cubicTo(w * 0.22f, h * 0.60f, w * 0.36f, h * 0.52f, w * 0.5f, h * 0.52f)
+                    cubicTo(w * 0.64f, h * 0.52f, w * 0.78f, h * 0.60f, w * 0.82f, h * 0.88f)
+                    close()
+                }
+                drawPath(p, ink)
+            }
+            "Background" -> { // framed landscape, dashed focus corners
+                drawRoundRect(ink, Offset(w * 0.10f, h * 0.16f),
+                    androidx.compose.ui.geometry.Size(w * 0.80f, h * 0.68f),
+                    androidx.compose.ui.geometry.CornerRadius(w * 0.08f), style = stroke)
+                drawCircle(ink, w * 0.09f, Offset(w * 0.70f, h * 0.36f))
+                val p = Path().apply {
+                    moveTo(w * 0.14f, h * 0.80f); lineTo(w * 0.40f, h * 0.48f)
+                    lineTo(w * 0.56f, h * 0.66f); lineTo(w * 0.68f, h * 0.54f)
+                    lineTo(w * 0.86f, h * 0.80f); close()
+                }
+                drawPath(p, ink.copy(alpha = 0.85f))
+            }
+            else -> { // Full image: expand corners
+                val a = w * 0.14f; val b = w * 0.86f; val len = w * 0.26f
+                listOf(
+                    Offset(a, a + len) to Offset(a, a), Offset(a, a) to Offset(a + len, a),
+                    Offset(b - len, a) to Offset(b, a), Offset(b, a) to Offset(b, a + len),
+                    Offset(b, b - len) to Offset(b, b), Offset(b, b) to Offset(b - len, b),
+                    Offset(a + len, b) to Offset(a, b), Offset(a, b) to Offset(a, b - len),
+                ).forEach { (p1, p2) -> drawLine(ink, p1, p2, w * 0.085f, StrokeCap.Round) }
+                drawCircle(ink, w * 0.09f, Offset(w * 0.5f, h * 0.5f))
+            }
+        }
     }
 }
 

@@ -528,9 +528,9 @@ class UiTest {
         assertTrue(holder.coverage() < painted * 0.2f)
         // Background area inverts weights: painted = still, unpainted = wiggle.
         holder.paint(0.5f, 0.5f, 0.8f, eraser = false)
-        val inv = maskWeights(bmp, 20, 34, invert = true)
-        val normal = maskWeights(bmp, 20, 34)
-        assertTrue(inv!![17 * 21 + 10] < normal!![17 * 21 + 10])
+        val inv = maskWeights(bmp, 28, 48, invert = true)
+        val normal = maskWeights(bmp, 28, 48)
+        assertTrue(inv!![24 * 29 + 14] < normal!![24 * 29 + 14])
     }
 
     @Test fun lockClockDigitsNoOverlapScreenshot() {
@@ -562,7 +562,7 @@ class UiTest {
         assertTrue("after erase ${big.coverage()}", big.coverage() < 0.005f)
         // Deformation: painted centre vertices move, unpainted corners still.
         val holder = fresh(); holder.paint(0.5f, 0.5f, 1f, eraser = false)
-        val weights = maskWeights(holder.bitmap, 20, 34)
+        val weights = maskWeights(holder.bitmap, 28, 48)
         val bmp = android.graphics.Bitmap.createBitmap(200, 400,
             android.graphics.Bitmap.Config.ARGB_8888)
         val mesh = WiggleMesh()
@@ -571,14 +571,21 @@ class UiTest {
             android.graphics.Paint(), wiggleX = 0.9f, wiggleY = -0.5f,
             strength = 0.75f, weights = weights, refraction = 0.8f)
         fun vert(col: Int, row: Int): Pair<Float, Float> {
-            val i = (row * 21 + col) * 2; return mesh.verts[i] to mesh.verts[i + 1]
+            val i = (row * 29 + col) * 2; return mesh.verts[i] to mesh.verts[i + 1]
         }
-        val centre = vert(10, 17)
+        val centre = vert(14, 24)
         val centreDisp = kotlin.math.hypot(centre.first - 100f, centre.second - 200f)
         val corner = vert(0, 0)
         val cornerDisp = kotlin.math.hypot(corner.first - 0f, corner.second - 0f)
-        assertTrue("centre disp $centreDisp", centreDisp > 6f)
-        assertTrue("corner disp $cornerDisp", cornerDisp < centreDisp * 0.35f)
+        // Painted area jellies obviously; unpainted area perfectly still.
+        assertTrue("centre disp $centreDisp", centreDisp > 10f)
+        assertTrue("corner disp $cornerDisp", cornerDisp < 0.01f)
+        // Thin stroke (small brush) is still found by cell-max sampling:
+        // weights at the stroke are strong, far away exactly zero.
+        val thin = fresh(); thin.paintLine(0.3f, 0.5f, 0.7f, 0.5f, 0.02f, eraser = false)
+        val tw = maskWeights(thin.bitmap, 28, 48)!!
+        assertTrue("thin stroke weight ${tw[24 * 29 + 14]}", tw[24 * 29 + 14] > 0.4f)
+        assertTrue(tw[2 * 29 + 14] == 0f && tw[46 * 29 + 14] == 0f)
     }
 
     @Test fun brushEraserSwitchVisible() {

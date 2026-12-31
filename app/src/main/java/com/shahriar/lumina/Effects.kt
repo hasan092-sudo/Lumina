@@ -142,7 +142,7 @@ internal fun drawDynamicEffect(
  * weights (1 = full jelly, feathered to 0 outside the brushed area; null =
  * full screen). Vertices are reused buffers — no per-frame allocation.
  */
-internal class WiggleMesh(val cols: Int = 20, val rows: Int = 34) {
+internal class WiggleMesh(val cols: Int = 28, val rows: Int = 48) {
     val verts = FloatArray((cols + 1) * (rows + 1) * 2)
 }
 
@@ -155,7 +155,11 @@ internal fun drawWiggleWallpaper(
     if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return
     val scale = (if (fitWhole) kotlin.math.min(w / bmp.width, h / bmp.height) else max(w / bmp.width, h / bmp.height)) * zoom
     val dw = bmp.width * scale; val dh = bmp.height * scale
-    val left = (w - dw) / 2f + dx; val top = (h - dh) / 2f + dy
+    var left = (w - dw) / 2f + dx; var top = (h - dh) / 2f + dy
+    if (!fitWhole) { // cover: never open edge gaps
+        left = if (dw >= w) left.coerceIn(w - dw, 0f) else (w - dw) / 2f
+        top = if (dh >= h) top.coerceIn(h - dh, 0f) else (h - dh) / 2f
+    }
     // Refraction slider visibly scales the jelly (was clock-only = dead
     // in the picture+Wiggle scope).
     val maxDisp = WiggleSim.maxDisplacementPx(w, strength) *
@@ -171,8 +175,23 @@ internal fun drawWiggleWallpaper(
             val env = WiggleSim.envelope(u, v)
             // Painted area: mask already localises, so envelope only
             // softens (0.55..1) instead of killing edge-painted jelly.
-            val weight = (weights?.get(row * (mesh.cols + 1) + col) ?: 1f) *
-                (if (weights != null) 0.55f + 0.45f * env else env)
+            // Mask was painted in SCREEN fractions; the mesh spans the
+            // (larger) cover-fit bitmap rect. Sample weights at this
+            // vertex's screen position so jelly lands exactly where he
+            // painted, editor and wallpaper alike.
+            val rawW = if (weights == null) 1f else {
+                val sx = ((left + dw * u) / w).coerceIn(0f, 1f) * mesh.cols
+                val sy = ((top + dh * v) / h).coerceIn(0f, 1f) * mesh.rows
+                val x0 = sx.toInt().coerceIn(0, mesh.cols - 1)
+                val y0 = sy.toInt().coerceIn(0, mesh.rows - 1)
+                val fx = sx - x0; val fy = sy - y0
+                val i00 = y0 * (mesh.cols + 1) + x0
+                val topW = weights[i00] * (1f - fx) + weights[i00 + 1] * fx
+                val botW = weights[i00 + mesh.cols + 1] * (1f - fx) +
+                    weights[i00 + mesh.cols + 2] * fx
+                topW * (1f - fy) + botW * fy
+            }
+            val weight = rawW * (if (weights != null) 0.8f + 0.2f * env else env)
             // Directional jelly shear, stronger mid-height, phase-shifted by row
             // so the photo ripples instead of translating rigidly.
             val shear = 0.72f + 0.28f * sin(v * 3.14159f + wiggleX * 1.6f)
@@ -181,7 +200,7 @@ internal fun drawWiggleWallpaper(
             // Bubble bulge: push vertices away from the bubble centre.
             val du = u - bcx; val dv = (v - bcy) * 0.62f
             val dist2 = du * du + dv * dv
-            val bulge = mag * maxDisp * 0.55f * weight *
+            val bulge = mag * maxDisp * 0.85f * weight *
                 kotlin.math.exp(-dist2 / 0.055f)
             val len = kotlin.math.sqrt(dist2) + 0.0001f
             ox += du / len * bulge
@@ -203,15 +222,29 @@ internal fun maskWeights(mask: Bitmap, cols: Int, rows: Int, invert: Boolean = f
     val px = IntArray(mask.width * mask.height)
     mask.getPixels(px, 0, mask.width, 0, 0, mask.width, mask.height)
     var weights = FloatArray((cols + 1) * (rows + 1))
+    // Cell-MAX sampling: a thin painted stroke between grid vertices was
+    // missed by point sampling, weights read empty, and the old fallback
+    // jellied the WHOLE picture (his report). Sample the whole cell.
     for (row in 0..rows) for (col in 0..cols) {
-        val mx = (col.toFloat() / cols * (mask.width - 1)).toInt()
-        val my = (row.toFloat() / rows * (mask.height - 1)).toInt()
-        val a = (px[my * mask.width + mx] ushr 24) / 255f
+        val x0 = ((col - 0.5f) / cols * mask.width).toInt().coerceIn(0, mask.width - 1)
+        val x1 = ((col + 0.5f) / cols * mask.width).toInt().coerceIn(0, mask.width - 1)
+        val y0 = ((row - 0.5f) / rows * mask.height).toInt().coerceIn(0, mask.height - 1)
+        val y1 = ((row + 0.5f) / rows * mask.height).toInt().coerceIn(0, mask.height - 1)
+        var a = 0f
+        var y = y0
+        while (y <= y1) {
+            var x = x0
+            while (x <= x1) {
+                val v = (px[y * mask.width + x] ushr 24) / 255f
+                if (v > a) a = v
+                x += 2
+            }
+            y += 2
+        }
         weights[row * (cols + 1) + col] = if (invert) 1f - a else a
     }
-    // Nothing painted yet (Custom/Subject with empty mask): fall back to
-    // full-image Wiggle instead of a dead effect that never moves.
-    if (!invert && weights.max() < 0.02f) return null
+    // NO full-image fallback: Custom/Subject means ONLY the painted area
+    // moves; nothing painted = perfectly still. Full image is area 0.
     // Two box-blur passes over the grid = feathered falloff, no hard seams.
     repeat(2) {
         val src = weights; val dst = FloatArray(src.size)
@@ -225,6 +258,10 @@ internal fun maskWeights(mask: Bitmap, cols: Int, rows: Int, invert: Boolean = f
         }
         weights = dst
     }
+    // Boost so a small painted area deforms at full strength (feathering
+    // diluted it to invisibility); outside stays exactly 0 = still.
+    if (!invert) for (i in weights.indices)
+        weights[i] = (weights[i] * 1.9f).coerceAtMost(1f)
     return weights
 }
 

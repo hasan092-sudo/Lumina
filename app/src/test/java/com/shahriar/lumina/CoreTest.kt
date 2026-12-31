@@ -29,7 +29,7 @@ class CoreTest {
     }
     @Test fun settingsCoerced() {
         val s = LuminaSettings(zoom = 9f, dim = -1f, clockSize = 0.1f, tintIndex = 99, animSpeed = 9f).coerced()
-        assertEquals(2f, s.zoom); assertEquals(0f, s.dim)
+        assertEquals(2.5f, s.zoom); assertEquals(0f, s.dim)
         assertEquals(0.7f, s.clockSize); assertEquals(LuminaSettings.TINTS.lastIndex, s.tintIndex)
         assertEquals(1.6f, s.animSpeed)
     }

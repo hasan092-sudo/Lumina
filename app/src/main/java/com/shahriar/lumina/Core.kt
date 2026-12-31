@@ -35,7 +35,7 @@ data class LuminaSettings(
     val tiltSensitivity: Float = 1f,      // 0.3..2
     val refraction: Float = 0.6f,         // 0..1 dynamic-effect refraction
     val dynamicEffect: Int = 4,           // 0 None,1 Water Drop,2 Waves,3 Liquid Glass,4 Wiggle,5 Glint,6 Glowing
-    val effectArea: Int = 0,              // 0 Full image, 1 Custom, 2 Subject, 3 Background (brush mask)
+    val effectArea: Int = 1,              // 0 Full image, 1 Custom, 2 Subject, 3 Background (brush mask)
     val wiggleStrength: Float = 0.75f,    // 0..1 jelly deformation amount (obvious by default)
     val wiggleBounciness: Float = 0.7f,   // 0..1, higher = more wobbles before settling
     val glintIntensity: Float = 0.7f,     // 0..1 holographic sheen strength
@@ -105,15 +105,15 @@ data class LuminaSettings(
         fun f(v: Float, d: Float, lo: Float, hi: Float) =
             (if (v.isFinite()) v else d).coerceIn(lo, hi)
         return copy(
-            zoom = f(zoom, 1f, 1f, 2f), dim = f(dim, 0f, 0f, 0.7f),
+            zoom = f(zoom, 1f, 1f, 2.5f), dim = f(dim, 0f, 0f, 0.7f),
             clockSize = f(clockSize, 1f, 0.7f, 1.12f),
             glassOpacity = f(glassOpacity, 0.42f, 0.1f, 0.9f),
             glassBrightness = f(glassBrightness, 0.65f, 0f, 1f),
             blur = f(blur, 0.7f, 0f, 1f), tintIndex = tintIndex.coerceIn(0, TINTS.lastIndex),
             animSpeed = f(animSpeed, 1f, 0.6f, 1.6f),
             clockX = 0f, clockY = 0f,
-            wallpaperOffsetX = f(wallpaperOffsetX, 0f, -0.3f, 0.3f),
-            wallpaperOffsetY = f(wallpaperOffsetY, 0f, -0.3f, 0.3f),
+            wallpaperOffsetX = f(wallpaperOffsetX, 0f, -0.4f, 0.4f),
+            wallpaperOffsetY = f(wallpaperOffsetY, 0f, -0.4f, 0.4f),
             tiltSensitivity = f(tiltSensitivity, 1f, 0.3f, 2f),
             refraction = f(refraction, 0.6f, 0f, 1f),
             dynamicEffect = dynamicEffect.coerceIn(0, 6), effectArea = effectArea.coerceIn(0, 3),
@@ -216,7 +216,7 @@ class SettingsStore(context: Context) {
         tiltSensitivity = prefs.getFloat("tiltSensitivity", 1f),
         refraction = prefs.getFloat("refraction", 0.6f),
         dynamicEffect = effect,
-        effectArea = prefs.getInt("effectArea", 0),
+        effectArea = prefs.getInt("effectArea", 1),
         wiggleStrength = prefs.getFloat("wiggleStrength", 0.75f),
         wiggleBounciness = prefs.getFloat("wiggleBounciness", 0.7f),
         glintIntensity = prefs.getFloat("glintIntensity", 0.7f),
@@ -423,8 +423,8 @@ class TiltMath(private val smoothing: Float = 0.12f) {
         // v2.5 force-proportional (his video): gentle shake = gentle jelly,
         // hard shake = strong jelly. Strength is the measured force above
         // gravity/jerk thresholds — NO fixed-strength floor/trigger.
-        val force = ((kotlin.math.abs(magnitude - 9.81f) - 1.2f) / 11f +
-            (jerk - 2.5f).coerceAtLeast(0f) / 30f).coerceIn(0f, 1.4f)
+        val force = ((kotlin.math.abs(magnitude - 9.81f) - 0.8f) / 8f +
+            (jerk - 1.8f).coerceAtLeast(0f) / 22f).coerceIn(0f, 2.2f)
         if (force > 0f) {
             impulseVelocity += force * 3.2f
             // Direction the phone was thrown: acceleration delta in screen axes.
@@ -447,7 +447,7 @@ class TiltMath(private val smoothing: Float = 0.12f) {
         if (!rx.isFinite() || !ry.isFinite() || !rz.isFinite()) return
         val spin = kotlin.math.sqrt(rx * rx + ry * ry + rz * rz)
         // Force-proportional flick: faster spin = stronger jelly, no floor.
-        val force = ((spin - 1.8f) / 5f).coerceIn(0f, 1.4f)
+        val force = ((spin - 1.2f) / 3.5f).coerceIn(0f, 2.2f)
         if (force > 0f) {
             impulseVelocity += force * 2.2f
             if (shakeCooldown <= 0f || force > shakeStrength) {
@@ -535,9 +535,9 @@ class WiggleSim {
     /** Throw the jelly: direction follows the shake, strength 0..1. */
     fun impulse(dirX: Float, dirY: Float, strength: Float) {
         if (!dirX.isFinite() || !dirY.isFinite() || !strength.isFinite()) return
-        val s = strength.coerceIn(0f, 1.6f)
-        velX += dirX * s * 7.5f
-        velY += dirY * s * 7.5f
+        val s = strength.coerceIn(0f, 2.4f)
+        velX += dirX * s * 10.5f
+        velY += dirY * s * 10.5f
     }
     /** Synthetic impulse for the editor "Test wiggle" button. */
     fun testImpulse() = impulse(0.85f, -0.55f, 0.9f)
@@ -567,7 +567,7 @@ class WiggleSim {
             velX += ax * h; velY += ay * h
             posX += velX * h; posY += velY * h
         }
-        posX = posX.coerceIn(-1.3f, 1.3f); posY = posY.coerceIn(-1.3f, 1.3f)
+        posX = posX.coerceIn(-1.8f, 1.8f); posY = posY.coerceIn(-1.8f, 1.8f)
         if (!pulling && tiltBendX == 0f && tiltBendY == 0f && !active) {
             posX = 0f; posY = 0f; velX = 0f; velY = 0f
         }
@@ -575,7 +575,7 @@ class WiggleSim {
     /** Peak pixel displacement for a surface width at a strength setting. */
     companion object {
         fun maxDisplacementPx(widthPx: Float, strength: Float) =
-            widthPx * (0.02f + strength.coerceIn(0f, 1f) * 0.11f) // v2.5: clearly perceptible jelly
+            widthPx * (0.035f + strength.coerceIn(0f, 1f) * 0.17f) // v2.5.5: unmistakable local jelly
         /** Tilt bend targets, proportional to how far the phone is tilted
          *  (upright = neutral). Same mapping in editor and wallpaper. */
         fun bendX(tiltX: Float, sensitivity: Float) =

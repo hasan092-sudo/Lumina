@@ -5,6 +5,12 @@ OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects,
 plus the Samsung One UI lock-screen feature set, to any phone. All effects
 are original code; no copied assets or branding. No internet permission.
 
+## Layout (v2.5.5) — cover-fit picture, painted-area-only Wiggle
+Picture covers the screen (no blur bands, pinch crop), mask cell-max
+sampling + no full-image fallback (painted area only jellies, rest
+still), stronger force-proportional jelly, brush default 35%, tile
+icons, Apply sheet ghost fix.
+
 ## Layout (v2.5.4) — second-launch crash fix + full bug hunt
 
 Crash breadcrumb + safe mode: if the previous run crashed or died

@@ -512,7 +512,9 @@ fun SwipeBackContainer(
  */
 object PhotoApply {
     fun applied(settings: LuminaSettings): LuminaSettings =
+        // New picture = nothing selected yet: completely still until
+        // he marks a Wiggle area (or explicitly chooses Full image).
         settings.copy(wallpaperId = "custom", wallpaperSource = 0,
-            mediaRev = settings.mediaRev + 1)
+            effectArea = 1, mediaRev = settings.mediaRev + 1)
     fun cancelled(settings: LuminaSettings): LuminaSettings = settings
 }

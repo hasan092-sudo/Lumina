@@ -171,7 +171,7 @@ fun rememberMaskHolder(wallpaperId: String, mediaRev: Long = 0L): MaskHolder {
  * and the bottom-sheet controls share one source of truth. */
 class EditorState {
     var brushing by mutableStateOf(false)
-    var brushSize by mutableFloatStateOf(0.5f)
+    var brushSize by mutableFloatStateOf(0.35f)
     var eraser by mutableStateOf(false)
     var testTrigger by mutableIntStateOf(0)
     var selectedSticker by mutableIntStateOf(-1)
@@ -191,7 +191,7 @@ fun CanvasPreview(
     gesture: PreviewGesture = PreviewGesture.None,
     hint: String? = null,
     maskHolder: MaskHolder? = null,
-    brushSize: Float = 0.5f,
+    brushSize: Float = 0.35f,
     eraser: Boolean = false,
     selectedSticker: Int = -1,
     testWiggleTrigger: Int = 0,
@@ -240,10 +240,36 @@ fun CanvasPreview(
                                         .changes.firstOrNull { it.changedToDown() } ?: continue
                                     val start = down.position; var last = start
                                     var moved = 0f
+                                    var pinching = false
+                                    var prevDist = 0f; var prevCentroid = start
                                     while (true) {
                                         val ev = awaitPointerEvent(PointerEventPass.Initial)
-                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (!ch.pressed) break
+                                        val pressed = ev.changes.filter { it.pressed }
+                                        if (pressed.isEmpty()) break
+                                        if (pressed.size >= 2 && previewSize.width > 0) {
+                                            // Pinch to crop the cover-fit picture.
+                                            pinching = true
+                                            val a = pressed[0].position; val b = pressed[1].position
+                                            val dist = (a - b).getDistance()
+                                            val centroid = (a + b) / 2f
+                                            if (prevDist > 0f) {
+                                                val s = settingsNow
+                                                updateNow(s.copy(
+                                                    zoom = (s.zoom * dist / prevDist)
+                                                        .coerceIn(1f, 2.5f),
+                                                    wallpaperOffsetX = (s.wallpaperOffsetX +
+                                                        (centroid.x - prevCentroid.x) /
+                                                        previewSize.width).coerceIn(-0.4f, 0.4f),
+                                                    wallpaperOffsetY = (s.wallpaperOffsetY +
+                                                        (centroid.y - prevCentroid.y) /
+                                                        previewSize.height).coerceIn(-0.4f, 0.4f),
+                                                ))
+                                            }
+                                            prevDist = dist; prevCentroid = centroid
+                                            continue
+                                        }
+                                        if (pinching) continue
+                                        val ch = pressed.firstOrNull { it.id == down.id } ?: break
                                         moved = maxOf(moved, (ch.position - start).getDistance())
                                         if (previewSize.width > 0 && moved > 12f)
                                             tilt.pullWiggle(
@@ -251,7 +277,9 @@ fun CanvasPreview(
                                                 (ch.position.y - start.y) / previewSize.height * 1.7f)
                                         last = ch.position
                                     }
-                                    if (moved <= 12f) onTapCanvas() else tilt.releaseWiggle()
+                                    if (!pinching) {
+                                        if (moved <= 12f) onTapCanvas() else tilt.releaseWiggle()
+                                    }
                                 }
                             }
                         }

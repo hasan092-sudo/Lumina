@@ -671,10 +671,10 @@ internal fun drawGlassScene(
         if (fade > 0.01f) {
             val zoom = settings.zoom
             val depthOn = settings.depthEnabled && mask != null
-            val parX = if (settings.tiltEnabled)
+            val parX = if (settings.tiltEnabled && settings.effectArea == 0)
                 (if (depthOn) DepthLogic.backgroundShift(tiltX, w, settings.tiltSensitivity)
                  else -tiltX * settings.tiltSensitivity * w * 0.035f) else 0f
-            val parY = if (settings.tiltEnabled) tiltY * settings.tiltSensitivity * h * 0.022f else 0f
+            val parY = if (settings.tiltEnabled && settings.effectArea == 0) tiltY * settings.tiltSensitivity * h * 0.022f else 0f
             val baseDx = settings.wallpaperOffsetX * w + parX
             val baseDy = settings.wallpaperOffsetY * h + parY
             paints.bitmapPaint.alpha = (255 * fade).toInt()
@@ -1014,11 +1014,18 @@ object Framing {
             return RectF(0f, 0f, max(0f, w), max(0f, h))
         val scale = (if (fitWhole) min(w / bw, h / bh) else max(w / bw, h / bh)) * zoom
         val dw = bw * scale; val dh = bh * scale
-        val left = (w - dw) / 2f + dx; val top = (h - dh) / 2f + dy
+        var left = (w - dw) / 2f + dx; var top = (h - dh) / 2f + dy
+        // Cover-fit: pan/parallax may never open a gap at the edges.
+        if (!fitWhole) {
+            left = if (dw >= w) left.coerceIn(w - dw, 0f) else (w - dw) / 2f
+            top = if (dh >= h) top.coerceIn(h - dh, 0f) else (h - dh) / 2f
+        }
         return RectF(left, top, left + dw, top + dh)
     }
-    fun fitsWhole(settings: LuminaSettings): Boolean =
-        settings.wallpaperId == "custom" || settings.wallpaperSource == 1
+    // v2.5.5: picture fills the screen (cover-fit) in editor AND
+    // wallpaper — no letterbox blur bands. Original file untouched;
+    // pinch adjusts crop. (Fit-whole made huge blurred bars top/bottom.)
+    fun fitsWhole(settings: LuminaSettings): Boolean = false
 }
 
 internal fun drawCover(c: Canvas, bmp: Bitmap, w: Float, h: Float, zoom: Float,
