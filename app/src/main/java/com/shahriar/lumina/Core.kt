@@ -33,11 +33,11 @@ data class LuminaSettings(
     val wallpaperOffsetY: Float = 0f,
     val tiltEnabled: Boolean = true,
     val tiltSensitivity: Float = 1f,      // 0.3..2
-    val refraction: Float = 0.65f,         // 0..1 dynamic-effect refraction
+    val refraction: Float = 0.55f,         // 0..1 dynamic-effect refraction
     val dynamicEffect: Int = 4,           // 0 None,1 Water Drop,2 Waves,3 Liquid Glass,4 Wiggle,5 Glint,6 Glowing
     val effectArea: Int = 1,              // 0 Full image, 1 Custom, 2 Subject, 3 Background (brush mask)
-    val wiggleStrength: Float = 0.82f,    // 0..1 jelly deformation amount (obvious by default)
-    val wiggleBounciness: Float = 0.82f,   // 0..1, higher = more wobbles before settling
+    val wiggleStrength: Float = 0.72f,    // 0..1 jelly deformation (v2.5.8: matched to his video)
+    val wiggleBounciness: Float = 0.62f,   // 0..1, higher = more wobbles before settling
     val glintIntensity: Float = 0.7f,     // 0..1 holographic sheen strength
     val glowSpeed: Float = 0.5f,          // 0..1 breathing speed
     val glowIntensity: Float = 0.7f,      // 0..1 breathing light strength
@@ -115,10 +115,10 @@ data class LuminaSettings(
             wallpaperOffsetX = f(wallpaperOffsetX, 0f, -0.4f, 0.4f),
             wallpaperOffsetY = f(wallpaperOffsetY, 0f, -0.4f, 0.4f),
             tiltSensitivity = f(tiltSensitivity, 1f, 0.3f, 2f),
-            refraction = f(refraction, 0.65f, 0f, 1f),
+            refraction = f(refraction, 0.55f, 0f, 1f),
             dynamicEffect = dynamicEffect.coerceIn(0, 6), effectArea = effectArea.coerceIn(0, 3),
-            wiggleStrength = f(wiggleStrength, 0.82f, 0f, 1f),
-            wiggleBounciness = f(wiggleBounciness, 0.82f, 0f, 1f),
+            wiggleStrength = f(wiggleStrength, 0.72f, 0f, 1f),
+            wiggleBounciness = f(wiggleBounciness, 0.62f, 0f, 1f),
             glintIntensity = f(glintIntensity, 0.7f, 0f, 1f),
             glowSpeed = f(glowSpeed, 0.5f, 0f, 1f), glowIntensity = f(glowIntensity, 0.7f, 0f, 1f),
             filterIndex = filterIndex.coerceIn(0, FILTER_NAMES.lastIndex),
@@ -197,13 +197,22 @@ class SettingsStore(context: Context) {
         if (!migrated) prefs.edit().putBoolean("wiggleMigrated", true).apply()
         // v2.5.6: video-feel defaults (stretch + side-to-side wobble).
         // Untouched old defaults upgrade once; changed sliders respected.
-        var refraction = prefs.getFloat("refraction", 0.65f)
-        var wiggleStrength = prefs.getFloat("wiggleStrength", 0.82f)
-        var wiggleBounciness = prefs.getFloat("wiggleBounciness", 0.82f)
+        var refraction = prefs.getFloat("refraction", 0.55f)
+        var wiggleStrength = prefs.getFloat("wiggleStrength", 0.72f)
+        var wiggleBounciness = prefs.getFloat("wiggleBounciness", 0.62f)
         if (!prefs.getBoolean("wiggleFeelV256", false)) {
             prefs.edit().putBoolean("wiggleFeelV256", true).apply()
             if (refraction == 0.6f && wiggleStrength == 0.75f && wiggleBounciness == 0.7f) {
                 refraction = 0.65f; wiggleStrength = 0.82f; wiggleBounciness = 0.82f
+            }
+        }
+        // v2.5.8: defaults re-matched to his OriginOS video (frame-measured:
+        // subject shift ~4% of width, ~1.15 Hz wobble, settles in ~1 s).
+        // Untouched v2.5.6/2.5.7 defaults upgrade once; changed sliders kept.
+        if (!prefs.getBoolean("wiggleFeelV258", false)) {
+            prefs.edit().putBoolean("wiggleFeelV258", true).apply()
+            if (refraction == 0.65f && wiggleStrength == 0.82f && wiggleBounciness == 0.82f) {
+                refraction = 0.55f; wiggleStrength = 0.72f; wiggleBounciness = 0.62f
             }
         }
         return LuminaSettings(
@@ -547,8 +556,8 @@ class WiggleSim {
     fun impulse(dirX: Float, dirY: Float, strength: Float) {
         if (!dirX.isFinite() || !dirY.isFinite() || !strength.isFinite()) return
         val s = strength.coerceIn(0f, 2.4f)
-        velX += dirX * s * 10.5f
-        velY += dirY * s * 10.5f
+        velX += dirX * s * 6.8f
+        velY += dirY * s * 6.8f
     }
     /** Synthetic impulse for the editor "Test wiggle" button. */
     fun testImpulse() = impulse(0.85f, -0.55f, 0.9f)
@@ -567,8 +576,8 @@ class WiggleSim {
      */
     fun step(dtSeconds: Float, bounciness: Float, tiltBendX: Float = 0f, tiltBendY: Float = 0f) {
         val dt = dtSeconds.coerceIn(0.001f, 0.033f)
-        val omega = 9.8f                      // ~1.56 Hz elastic side-to-side wobble (video feel)
-        val zeta = 0.42f - bounciness.coerceIn(0f, 1f) * 0.35f
+        val omega = 7.4f                      // ~1.18 Hz elastic wobble (measured in his video)
+        val zeta = 0.50f - bounciness.coerceIn(0f, 1f) * 0.38f // default 0.62 -> zeta 0.26, settles ~1 s like video
         val targetX = if (pulling) pullX else tiltBendX.coerceIn(-0.35f, 0.35f)
         val targetY = if (pulling) pullY else tiltBendY.coerceIn(-0.35f, 0.35f)
         // Sub-step for stability at low frame rates.
@@ -588,20 +597,22 @@ class WiggleSim {
             posX += velX * h; posY += velY * h
         }
         posX = posX.coerceIn(-1.8f, 1.8f); posY = posY.coerceIn(-1.8f, 1.8f)
-        if (!pulling && tiltBendX == 0f && tiltBendY == 0f && !active) {
+        if (!pulling && tiltBendX == 0f && tiltBendY == 0f &&
+            kotlin.math.abs(posX) < 0.004f && kotlin.math.abs(posY) < 0.004f &&
+            kotlin.math.abs(velX) < 0.04f && kotlin.math.abs(velY) < 0.04f) {
             posX = 0f; posY = 0f; velX = 0f; velY = 0f
         }
     }
     /** Peak pixel displacement for a surface width at a strength setting. */
     companion object {
         fun maxDisplacementPx(widthPx: Float, strength: Float) =
-            widthPx * (0.035f + strength.coerceIn(0f, 1f) * 0.17f) // v2.5.5: unmistakable local jelly
+            widthPx * (0.02f + strength.coerceIn(0f, 1f) * 0.10f) // v2.5.8: video-measured ~4% shift
         /** Tilt bend targets, proportional to how far the phone is tilted
          *  (upright = neutral). Same mapping in editor and wallpaper. */
         fun bendX(tiltX: Float, sensitivity: Float) =
-            tiltX * 0.34f * sensitivity.coerceIn(0.4f, 1.6f)
+            tiltX * 0.24f * sensitivity.coerceIn(0.4f, 1.6f)
         fun bendY(tiltY: Float, sensitivity: Float) =
-            (0.92f - tiltY) * 0.28f * sensitivity.coerceIn(0.4f, 1.6f)
+            (0.92f - tiltY) * 0.18f * sensitivity.coerceIn(0.4f, 1.6f)
         /** Spatial envelope: edges stay anchored so no gaps open at borders. */
         fun envelope(u: Float, v: Float): Float {
             val ex = kotlin.math.sin(Math.PI.toFloat() * u.coerceIn(0f, 1f))

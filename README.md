@@ -5,6 +5,14 @@ OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects,
 plus the Samsung One UI lock-screen feature set, to any phone. All effects
 are original code; no copied assets or branding. No internet permission.
 
+## Layout (v2.5.8) — Wiggle motion matched to Shahriar's video
+Frame-measured from his OriginOS recording: painted subject shifts
+~4% of screen width, wobbles ~1.15 Hz side-to-side + up-down,
+elastic stretch/bulge, settles in ~1 s, background still.
+Defaults tuned to that profile (refraction 55%, strength 72%,
+bounciness 62%, spring 1.18 Hz); force-proportional, painted
+area only, all directions. Untouched old defaults upgrade once.
+
 ## Layout (v2.5.7) — Wiggle jellies in all directions + relaunch fix
 Painted area moves up-down AND right-left regardless of brush-stroke
 direction (cross-coupled isotropic jelly spring; vertical mesh

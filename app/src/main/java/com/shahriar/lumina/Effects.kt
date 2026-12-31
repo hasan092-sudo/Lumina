@@ -204,14 +204,14 @@ internal fun drawWiggleWallpaper(
             // Bubble bulge: push vertices away from the bubble centre.
             val du = u - bcx; val dv = (v - bcy) * 0.62f
             val dist2 = du * du + dv * dv
-            val bulge = mag * maxDisp * 0.85f * weight *
+            val bulge = mag * maxDisp * 0.45f * weight *
                 kotlin.math.exp(-dist2 / 0.055f)
             val len = kotlin.math.sqrt(dist2) + 0.0001f
             ox += du / len * bulge
             oy += dv / len * bulge
             // Squash-and-stretch around the centre (jelly volume feel).
-            val squashX = 1f - wiggleY * 0.07f * weight + kotlin.math.abs(wiggleX) * 0.035f * weight
-            val squashY = 1f + wiggleY * 0.05f * weight - kotlin.math.abs(wiggleX) * 0.035f * weight
+            val squashX = 1f - wiggleY * 0.04f * weight + kotlin.math.abs(wiggleX) * 0.02f * weight
+            val squashY = 1f + wiggleY * 0.03f * weight - kotlin.math.abs(wiggleX) * 0.02f * weight
             val x = left + dw * (0.5f + (u - 0.5f) * squashX) + ox
             val y = top + dh * (0.5f + (v - 0.5f) * squashY) + oy
             mesh.verts[i++] = x; mesh.verts[i++] = y

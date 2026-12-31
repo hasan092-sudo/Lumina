@@ -170,12 +170,25 @@ class WiggleEffectsTest {
     @org.junit.Test fun wiggleStrengthAndEnvelope() {
         org.junit.Assert.assertTrue(
             WiggleSim.maxDisplacementPx(1000f, 1f) > WiggleSim.maxDisplacementPx(1000f, 0.2f) * 2)
-        org.junit.Assert.assertTrue(WiggleSim.maxDisplacementPx(1000f, 0.75f) > 55f) // obvious default
-        // v2.5.6 video-feel defaults: stretch + side-to-side wobble.
+        org.junit.Assert.assertTrue(WiggleSim.maxDisplacementPx(1000f, 0.72f) in 80f..100f) // video-measured
+        // v2.5.8 defaults frame-matched to his video: subject shift
+        // ~4% of width, ~1.15 Hz wobble, settles in ~1 s.
         val d = LuminaSettings()
-        org.junit.Assert.assertEquals(0.65f, d.refraction, 0.001f)
-        org.junit.Assert.assertEquals(0.82f, d.wiggleStrength, 0.001f)
-        org.junit.Assert.assertEquals(0.82f, d.wiggleBounciness, 0.001f)
+        org.junit.Assert.assertEquals(0.55f, d.refraction, 0.001f)
+        org.junit.Assert.assertEquals(0.72f, d.wiggleStrength, 0.001f)
+        org.junit.Assert.assertEquals(0.62f, d.wiggleBounciness, 0.001f)
+        // Default impulse peak displacement lands in the measured band.
+        val sim = WiggleSim(); sim.impulse(1f, 0f, 0.9f)
+        var pk = 0f; var crossings = 0; var last = 0
+        repeat(60 * 3) { sim.step(1f / 60f, d.wiggleBounciness)
+            pk = maxOf(pk, kotlin.math.abs(sim.posX))
+            val sign = when { sim.posX > 0.02f -> 1; sim.posX < -0.02f -> -1; else -> 0 }
+            if (sign != 0 && last != 0 && sign != last) crossings++
+            if (sign != 0) last = sign }
+        val dispFrac = pk * WiggleSim.maxDisplacementPx(1000f, d.wiggleStrength) *
+            (0.55f + d.refraction * 0.9f) / 1000f
+        org.junit.Assert.assertTrue("peak shift frac $dispFrac", dispFrac in 0.03f..0.09f)
+        org.junit.Assert.assertTrue("wobble crossings $crossings", crossings in 2..6)
         org.junit.Assert.assertEquals(0f, WiggleSim.envelope(0f, 0.5f), 0.001f)     // edges anchored
         org.junit.Assert.assertTrue(WiggleSim.envelope(0.5f, 0.5f) > 0.9f)
     }

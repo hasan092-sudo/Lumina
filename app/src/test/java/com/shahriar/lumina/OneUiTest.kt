@@ -390,9 +390,9 @@ class OneUiTest {
             CrashGuard.markLaunchOk(context)
             val healed = store.load()
             assertEquals("aurora", healed.wallpaperId)
-            assertEquals(0.65f, healed.refraction, 0.001f)       // video defaults
-            assertEquals(0.82f, healed.wiggleStrength, 0.001f)
-            assertEquals(0.82f, healed.wiggleBounciness, 0.001f)
+            assertEquals(0.55f, healed.refraction, 0.001f)       // video defaults
+            assertEquals(0.72f, healed.wiggleStrength, 0.001f)
+            assertEquals(0.62f, healed.wiggleBounciness, 0.001f)
             WallpaperStore.clearCaches(); GalleryCards.clear()
         }
         CrashGuard.clear(context)
