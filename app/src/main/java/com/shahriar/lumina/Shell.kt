@@ -27,6 +27,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -209,20 +210,20 @@ private fun Gallery(settings: LuminaSettings, update: (LuminaSettings) -> Unit,
         Category("Widgets", R.drawable.ic_tune, listOf(Color(0xFF6D28D9), Color(0xFFA78BFA))) {
             ({ s: LuminaSettings -> s }) to EditorPanel.Widgets },
     )
-    Column(Modifier.fillMaxSize().background(Color(0xFF0B0B10)).statusBarsPadding()
+    Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding()
         .verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("‹", fontSize = 26.sp, color = Color.White,
+            Text("‹", fontSize = 26.sp, color = Color.Black,
                 modifier = Modifier.size(48.dp).semantics { contentDescription = "Back" }
                     .padding(start = 8.dp, top = 6.dp))
-            Text("More themes", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White,
+            Text("More themes", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.Black,
                 modifier = Modifier.weight(1f))
             // Effect on/off lives here (no extra tab in the video arrangement).
             Text(if (settings.enabled) "ON" else "OFF", fontSize = 12.sp,
-                fontWeight = FontWeight.Bold, color = Color.White,
+                fontWeight = FontWeight.Bold, color = if (settings.enabled) Color.White else Color.Black,
                 modifier = Modifier.clip(CircleShape)
-                    .background(if (settings.enabled) Color(0xFF15803D) else Color(0xFF374151))
+                    .background(if (settings.enabled) Color(0xFF15803D) else Color(0xFFE5E7EB))
                     .pressScale { onApplyDirect(settings.copy(enabled = !settings.enabled)) }
                     .semantics { contentDescription = "Effect on off" }
                     .padding(horizontal = 14.dp, vertical = 9.dp))
@@ -246,7 +247,7 @@ private fun Gallery(settings: LuminaSettings, update: (LuminaSettings) -> Unit,
                             modifier = Modifier.size(26.dp))
                     }
                     Spacer(Modifier.height(5.dp))
-                    Text(cat.label, fontSize = 10.5.sp, color = Color(0xFFD1D5DB),
+                    Text(cat.label, fontSize = 10.5.sp, color = Color(0xFF374151),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -287,9 +288,9 @@ private fun Gallery(settings: LuminaSettings, update: (LuminaSettings) -> Unit,
 private fun GallerySection(title: String, desc: String, cards: List<Pair<String, String>>,
                            onCard: (String) -> Unit) {
     val context = LocalContext.current
-    Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White,
+    Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black,
         modifier = Modifier.padding(start = 16.dp, top = 22.dp))
-    Text(desc, fontSize = 11.5.sp, color = Color(0xFF9CA3AF),
+    Text(desc, fontSize = 11.5.sp, color = Color(0xFF6B7280),
         modifier = Modifier.padding(start = 16.dp, top = 2.dp, end = 16.dp))
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
         .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -326,6 +327,10 @@ private fun EditorScreen(
     resumeTick: Int, scroll: ScrollState, onResetAll: () -> Unit,
 ) {
     val context = LocalContext.current
+    // Panel is SHORT by default (~1/4 screen, like the video); drag the
+    // title bar up to expand (scrollable), down to collapse/close.
+    var panelExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(panel) { panelExpanded = false }
     val info = remember(settings, page, resumeTick) {
         RealData.sceneInfo(context, settings,
             showChrome = page == 0, aod = page == 2)
@@ -338,10 +343,10 @@ private fun EditorScreen(
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val screenH = maxHeight
-        // Wallpaper canvas (inset rounded card on black, like the video).
-        Box(Modifier.fillMaxSize().padding(horizontal = 10.dp)
-            .padding(top = 64.dp, bottom = if (panel != null) 0.dp else 118.dp)
-            .clip(RoundedCornerShape(30.dp))
+        // Wallpaper canvas: FULL-BLEED photo filling the whole screen
+        // behind Cancel/Lock screen/Apply and the bottom buttons (v2.1
+        // phone-recording fix — no inset card, no black bars).
+        Box(Modifier.fillMaxSize()
             // Gesture audit (phone bug: brushing exited the screen): while
             // brush/crop/sticker-drag is active, tap zones + page swipe are
             // NOT attached at all — strokes anywhere incl. edges only paint,
@@ -394,7 +399,23 @@ private fun EditorScreen(
                     maskHolder = holder, brushSize = editor.brushSize, eraser = editor.eraser,
                     selectedSticker = editor.selectedSticker,
                     testWiggleTrigger = editor.testTrigger,
-                    infoOverride = info.copy(showChrome = p == 0, aod = p == 2),
+                    infoOverride = when (p) {
+                        // Lock: Lumina clock only if opted in (phone's own
+                        // clock otherwise). Home: clean picture+effect
+                        // unless he added clock/widgets/shortcuts/Now Bar.
+                        0 -> info.copy(showChrome = true, aod = false,
+                            showClock = settings.lockClock,
+                            showWidgets = true, showNowBar = true, showShortcuts = true)
+                        1 -> info.copy(aod = false,
+                            showClock = settings.wallpaperClock,
+                            showWidgets = settings.wallpaperWidgets,
+                            showNowBar = settings.wallpaperNowBar,
+                            showShortcuts = settings.wallpaperShortcuts,
+                            showChrome = settings.wallpaperWidgets ||
+                                settings.wallpaperNowBar || settings.wallpaperShortcuts)
+                        else -> info.copy(showChrome = false, aod = true, showClock = true,
+                            showWidgets = false, showNowBar = false, showShortcuts = false)
+                    },
                     aodPage = p == 2, homePage = p == 1)
             }
             if (page == 1) HomeIconsOverlay()
@@ -441,6 +462,49 @@ private fun EditorScreen(
                     PillButton("Apply", "Apply wallpaper", blue = true) { onApply() }
                 }
             }
+            if (page == 0 && panel == null && !brushScreen && !settings.lockClock) Text(
+                "Phone's own clock runs here — tap to add Lumina clock",
+                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
+                    .padding(top = 56.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                    .pressScale { onPanel(EditorPanel.Clock) }
+                    .semantics { contentDescription = "Add Lumina lock clock" }
+                    .padding(horizontal = 14.dp, vertical = 9.dp))
+            // Home page: wallpaper is clean picture+effect; he can add
+            // clock/widgets/shortcuts/Now Bar later if he wants (v2.1).
+            if (page == 1 && panel == null && !brushScreen) Row(
+                Modifier.align(Alignment.TopCenter).statusBarsPadding()
+                    .padding(top = 56.dp).horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    Triple("Clock", settings.wallpaperClock) { v: Boolean ->
+                        update(settings.copy(wallpaperClock = v)) },
+                    Triple("Widgets", settings.wallpaperWidgets) { v: Boolean ->
+                        update(settings.copy(wallpaperWidgets = v,
+                            widgets = if (v && settings.widgets.isBlank()) "battery,date"
+                                else settings.widgets)) },
+                    Triple("Shortcuts", settings.wallpaperShortcuts) { v: Boolean ->
+                        update(settings.copy(wallpaperShortcuts = v,
+                            shortcuts = if (v) true else settings.shortcuts)) },
+                    Triple("Now Bar", settings.wallpaperNowBar) { v: Boolean ->
+                        update(settings.copy(wallpaperNowBar = v,
+                            nowBar = if (v) true else settings.nowBar)) },
+                ).forEach { (label, on, set) ->
+                    Text((if (on) "✓ " else "+ ") + label, fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (on) Color.White else Color(0xFFE5E7EB),
+                        modifier = Modifier.clip(CircleShape)
+                            .background(if (on) Color(0xFF2F6BFF)
+                                else Color.Black.copy(alpha = 0.45f))
+                            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                            .pressScale { set(!on) }
+                            .semantics { contentDescription = "Wallpaper $label toggle" }
+                            .padding(horizontal = 14.dp, vertical = 9.dp))
+                }
+            }
             // Eye preview bottom-centre (video).
             if (panel == null && !brushScreen) Box(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 122.dp)
@@ -473,7 +537,7 @@ private fun EditorScreen(
                 }
             }
             // Bottom circular buttons (video): Combinations/Wallpapers/Decoration/Depth.
-            if (!brushScreen) Row(
+            if (!brushScreen && panel == null) Row(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween) {
@@ -493,12 +557,29 @@ private fun EditorScreen(
                 modifier = Modifier.align(Alignment.BottomCenter)) {
                 val current = panel ?: EditorPanel.Decoration
                 Column(Modifier.fillMaxWidth()
-                    .height(screenH * if (current == EditorPanel.Wallpapers || current == EditorPanel.Clock) 0.52f else 0.42f)
+                    .height(screenH * if (panelExpanded) SheetLayout.EXPANDED_FRACTION else SheetLayout.PEEK_FRACTION)
                     .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                     .background(Brush.verticalGradient(listOf(
                         Color(0xF21C1C2A), Color(0xF20E0E18))))
                     .semantics { contentDescription = "Panel ${current.name}" }) {
-                    Box(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 12.dp)) {
+                    Box(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 12.dp)
+                        .pointerInput(current, panelExpanded) {
+                            var total = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { total = 0f },
+                                onVerticalDrag = { _, dy -> total += dy },
+                                onDragEnd = {
+                                    when {
+                                        total < -40f -> panelExpanded = true
+                                        total > 40f && panelExpanded -> panelExpanded = false
+                                        total > 40f -> onPanel(null)
+                                    }
+                                })
+                        }
+                        .semantics { contentDescription = "Panel drag handle" }) {
+                        Box(Modifier.align(Alignment.TopCenter).padding(top = 6.dp)
+                            .size(width = 44.dp, height = 4.dp).clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.35f)))
                         Text(when (current) {
                             EditorPanel.Combinations -> "Select combination"
                             EditorPanel.Wallpapers -> "Select wallpaper"
@@ -519,7 +600,9 @@ private fun EditorScreen(
                             Text("✕", fontSize = 15.sp, color = Color.White)
                         }
                     }
-                    Column(Modifier.fillMaxSize().verticalScroll(scroll)
+                    Column(Modifier.fillMaxSize()
+                        .then(if (panelExpanded) Modifier.verticalScroll(scroll) else Modifier)
+                        .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         when (current) {
@@ -529,10 +612,8 @@ private fun EditorScreen(
                                 WallpaperTools(settings, update)
                                 WallpaperTab(settings, update, scroll, editor = editor)
                             }
-                            EditorPanel.Decoration -> {
+                            EditorPanel.Decoration ->
                                 EffectsTab(settings, update, scroll, editor = editor, initialSub = 1)
-                                DecorateTab(settings, update, scroll, editor = editor)
-                            }
                             EditorPanel.Depth -> DepthPanel(settings, update, editor) { onBrush(true) }
                             EditorPanel.Clock -> ClockPanel(settings, update, resumeTick, scroll, onResetAll)
                             EditorPanel.Widgets -> WidgetsPanel(settings, update)
@@ -587,7 +668,7 @@ private fun EditorButton(icon: Int, label: String, selected: Boolean, onClick: (
 
 @Composable
 private fun HomeIconsOverlay() {
-    Column(Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 70.dp),
+    Column(Modifier.fillMaxSize().padding(start = 26.dp, end = 26.dp, top = 128.dp, bottom = 170.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Box(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
             .background(Color.White.copy(alpha = 0.28f)))
@@ -600,12 +681,6 @@ private fun HomeIconsOverlay() {
             }
         }
         Spacer(Modifier.weight(1f))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            repeat(4) {
-                Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.34f)))
-            }
-        }
     }
 }
 
@@ -643,6 +718,9 @@ private fun TileRow(labels: List<String>, selected: Int, descPrefix: String,
 private fun ClockPanel(settings: LuminaSettings, update: (LuminaSettings) -> Unit,
                        resumeTick: Int, scroll: ScrollState, onResetAll: () -> Unit) {
     var sub by remember { mutableIntStateOf(0) }
+    SettingSwitch("Lumina lock clock",
+        "Off = your phone's own clock runs. On = add Lumina clock to lock screen",
+        settings.lockClock) { update(settings.copy(lockClock = it)) }
     PanelTabs(listOf("Font and colour", "Style", "Glass", "More"), sub) { sub = it }
     when (sub) {
         0 -> {
@@ -759,6 +837,11 @@ private fun ShortcutsPanel(settings: LuminaSettings, update: (LuminaSettings) ->
 @Composable
 private fun DepthPanel(settings: LuminaSettings, update: (LuminaSettings) -> Unit,
                        editor: EditorState, onBrush: () -> Unit) {
+    // Primary action first: visible in short peek panel (v2.1 audit).
+    GradientButton("Brush my subject", modifier = Modifier.fillMaxWidth()
+        .semantics { contentDescription = "Brush my subject" }) {
+        editor.brushing = true; onBrush()
+    }
     SettingSwitch("Depth — clock behind subject",
         "Brush your subject; it covers the clock (brush-based, no fake cutout)",
         settings.depthEnabled) { update(settings.copy(depthEnabled = it)) }
@@ -768,10 +851,6 @@ private fun DepthPanel(settings: LuminaSettings, update: (LuminaSettings) -> Uni
         editor.brushSize, 0.1f..1f, waveEnds = true) { editor.brushSize = it }
     SettingSwitch("Eraser", "Erase painted area instead of painting", editor.eraser) {
         editor.eraser = it }
-    GradientButton("Brush my subject", modifier = Modifier.fillMaxWidth()
-        .semantics { contentDescription = "Brush my subject" }) {
-        editor.brushing = true; onBrush()
-    }
     SettingSlider("Refraction", "${(settings.refraction * 100).toInt()}%",
         settings.refraction, 0f..1f, waveEnds = true) {
         update(settings.copy(refraction = it)) }

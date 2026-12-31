@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -405,7 +406,7 @@ fun EffectsTab(
     var sub by androidx.compose.runtime.saveable.rememberSaveable {
         androidx.compose.runtime.mutableIntStateOf(if (initialSub >= 0) initialSub else 1) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PanelTabs(listOf("Combinations", "Dynamic effects", "Effect area"), sub) { sub = it }
+        PanelTabs(listOf("Combinations", "Dynamic effects", "Effect area", "Decorate"), sub) { sub = it }
         if (sub == 0) SectionCard(1, "Combinations", "One tap sets effect, filter and tint together") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -442,12 +443,13 @@ fun EffectsTab(
                 // Picker grid in diagram order: Wiggle, Glint, Flip is a source,
                 // Glowing, Water Drop, Waves, Liquid Glass, None.
                 val order = listOf(4, 5, 6, 1, 2, 3, 0)
-                order.chunked(4).forEach { rowIdx ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        rowIdx.forEach { index ->
+                // ONE tile row like the video panel (scrolls sideways).
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        order.forEach { index ->
                             val name = LuminaSettings.EFFECT_NAMES[index]
                             val selected = settings.dynamicEffect == index
-                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(1.05f).clip(RoundedCornerShape(16.dp))
                                     .background(Brush.linearGradient(when (index) {
                                         4 -> listOf(Color(0xFF831843), Color(0xFFF472B6))
@@ -473,9 +475,7 @@ fun EffectsTab(
                                 Text(name, fontSize = 11.sp, color = if (selected) Color.White else Muted)
                             }
                         }
-                        repeat(4 - rowIdx.size) { Spacer(Modifier.weight(1f)) }
                     }
-                }
                 Text("Flip Cards is in the Wallpaper tab.", fontSize = 11.5.sp, color = Muted)
             }
         if (sub == 1) SectionCard(3, "${LuminaSettings.EFFECT_NAMES[settings.dynamicEffect]} controls",
@@ -566,6 +566,9 @@ fun EffectsTab(
                     }
                 }
             }
+        // Filters/Stickers/Pet/Text: own tab entry, never stacked under
+        // Dynamic effects (v2.1 recording fix).
+        if (sub == 3) DecorateTab(settings, update, scrollState, editor = editor)
     }
 }
 

@@ -72,6 +72,24 @@ class OneUiTest {
         assertEquals("generative", loaded.wallpaperId)
     }
 
+    @Test fun cleanWallpaperDefaultsOptInOnly() {
+        // v2.1: wallpaper = clean picture+effect; phone's own clock runs.
+        val d = LuminaSettings()
+        assertTrue(!d.lockClock && !d.wallpaperClock && !d.wallpaperWidgets &&
+            !d.wallpaperShortcuts && !d.wallpaperNowBar)
+        assertTrue(d.widgets.isBlank() && !d.nowBar && !d.shortcuts)
+        assertTrue(!d.lockChromeOn)
+        assertTrue(d.copy(lockClock = true).lockChromeOn)
+        assertTrue(d.copy(widgets = "battery").lockChromeOn)
+        // Toggle-on persists.
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = SettingsStore(context)
+        store.save(d.copy(wallpaperClock = true, lockClock = true))
+        val loaded = store.load()
+        assertTrue(loaded.wallpaperClock && loaded.lockClock)
+        store.save(d)
+    }
+
     @Test fun labelStickersAndPresetsExist() {
         assertTrue(StickerLogic.NAMES.contains("Label: Love"))
         val decoded = StickerLogic.decode("10,0.5,0.5,1.0,0.0")

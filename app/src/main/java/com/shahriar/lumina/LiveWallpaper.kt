@@ -286,7 +286,15 @@ class LuminaWallpaperService : WallpaperService() {
                     videoMode = false,
                     charging = RealData.battery(this@LuminaWallpaperService).second,
                     hour = now.hour,
-                    info = RealData.sceneInfo(this@LuminaWallpaperService, settings),
+                    info = RealData.sceneInfo(this@LuminaWallpaperService, settings).copy(
+                        // v2.1: wallpaper = clean picture+effect by default;
+                        // clock/widgets/Now Bar/shortcuts only if he added them.
+                        showClock = settings.wallpaperClock,
+                        showWidgets = settings.wallpaperWidgets,
+                        showNowBar = settings.wallpaperNowBar,
+                        showShortcuts = settings.wallpaperShortcuts,
+                        showChrome = settings.wallpaperWidgets ||
+                            settings.wallpaperNowBar || settings.wallpaperShortcuts),
                 )
             } finally {
                 try { holder.unlockCanvasAndPost(canvas) } catch (e: Exception) { /* surface gone */ }

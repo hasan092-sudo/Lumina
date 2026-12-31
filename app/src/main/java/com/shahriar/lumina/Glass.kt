@@ -416,7 +416,7 @@ internal fun drawGlassScene(
         }
 
         // Clock geometry: interpolate small AOD clock -> huge glass clock.
-        val hugeWidth = w * 0.88f * settings.clockSize
+        val hugeWidth = w * 0.82f * settings.clockSize
         val smallWidth = w * 0.34f
         val targetWidth = lerp(smallWidth, hugeWidth, p)
         // Fixed designed position; clockY here is only an internal per-surface
@@ -428,7 +428,10 @@ internal fun drawGlassScene(
         // overlap at huge sizes, whatever font the phone maps
         // sans-serif-condensed to (v1.6 fix — outlines crossed on-device).
         val layout = ClockLayout.layout(timeText, targetWidth) { ch ->
-            paint.textSize = 100f; paint.measureText(ch) / 100f
+            paint.textSize = 100f
+            val bounds = android.graphics.Rect()
+            paint.getTextBounds(ch, 0, ch.length, bounds)
+            max(paint.measureText(ch), bounds.width().toFloat()) / 100f
         }
         val textSize = layout.textSize
         paint.textSize = textSize
@@ -437,15 +440,15 @@ internal fun drawGlassScene(
         val baseline = centerY + textHeight / 2f - fm.descent
         val x = w * 0.5f // always centred
 
-        val altClock = settings.clockStyle != 0 && fade > 0.5f
+        val altClock = info.showClock && settings.clockStyle != 0 && fade > 0.5f
         // Soft shadow under glass digits.
-        if (!altClock && fade > 0.05f) {
+        if (info.showClock && !altClock && fade > 0.05f) {
             paint.style = Paint.Style.FILL
             paint.color = Color.argb((90 * fade).toInt(), 0, 0, 0)
             drawClockDigits(c, timeText, layout, x, baseline + textSize * 0.035f, paint)
         }
 
-        if (!altClock && fade > 0.02f) {
+        if (info.showClock && !altClock && fade > 0.02f) {
             // Glass body: clip to digit shapes.
             paints.path.reset()
             timeText.forEachIndexed { i, ch ->
@@ -509,7 +512,7 @@ internal fun drawGlassScene(
             c.save(); c.translate(0f, textSize * 0.012f); c.drawPath(paints.path, paints.strokePaint); c.restore()
         }
         // Plain AOD digits fade out as glass takes over (style per setting).
-        if (fade < 0.98f) {
+        if (info.showClock && fade < 0.98f) {
             val tint = LuminaSettings.TINTS[settings.tintIndex]
             val aodColor = if (Color.alpha(tint) > 0) tint else Color.WHITE
             val a = ((1f - fade) * 255).toInt()
@@ -517,8 +520,11 @@ internal fun drawGlassScene(
                 // Big outline clock: huge hollow digits on black.
                 val bigPaint = paints.textPaint
                 val saveSize = bigPaint.textSize
-                val bigLayout = ClockLayout.layout(timeText, w * 0.88f * settings.clockSize) { ch ->
-                    bigPaint.textSize = 100f; bigPaint.measureText(ch) / 100f
+                val bigLayout = ClockLayout.layout(timeText, w * 0.82f * settings.clockSize) { ch ->
+                    bigPaint.textSize = 100f
+                    val bounds = android.graphics.Rect()
+                    bigPaint.getTextBounds(ch, 0, ch.length, bounds)
+                    max(bigPaint.measureText(ch), bounds.width().toFloat()) / 100f
                 }
                 bigPaint.textSize = bigLayout.textSize
                 bigPaint.style = Paint.Style.STROKE
@@ -537,7 +543,7 @@ internal fun drawGlassScene(
         var clockBottom = baseline
         if (altClock) clockBottom = drawAltClock(c, w, h, settings, timeText, centerY, fade, phase, wallpaper)
         // Date: below the small AOD clock, above the huge glass clock.
-        if (settings.showDate && dateText != null) {
+        if (info.showClock && settings.showDate && dateText != null) {
             val dp = paints.datePaint
             dp.textSize = lerp(w * 0.038f, w * 0.042f, fade)
             val dy = if (settings.aodStyle == 2 && fade < 0.5f)
@@ -548,7 +554,7 @@ internal fun drawGlassScene(
             c.drawText(dateText, x, dy, dp)
             dp.clearShadowLayer()
         }
-        if (amPm != null && fade > 0.5f) {
+        if (info.showClock && amPm != null && fade > 0.5f) {
             val dp = paints.datePaint
             dp.textSize = w * 0.034f
             dp.color = Color.argb(((fade - 0.5f) * 2 * 230).toInt(), 255, 255, 255)
@@ -558,7 +564,7 @@ internal fun drawGlassScene(
         if (fade > 0.05f) {
             // Depth: brushed subject layer in FRONT of the clock, shifting
             // faster than the background -> clock sits behind the subject.
-            if (settings.depthEnabled && mask != null && !videoMode) {
+            if (info.showClock && settings.depthEnabled && mask != null && !videoMode) {
                 val zoom = settings.zoom
                 val fgX = if (settings.tiltEnabled)
                     DepthLogic.foregroundShift(tiltX, w, settings.tiltSensitivity) else 0f
@@ -670,8 +676,8 @@ private fun paintsShade(c: Canvas, w: Float, h: Float, alpha: Float, direction: 
  * at any clock size or font mapping.
  */
 object ClockLayout {
-    const val SQUEEZE = 0.84f
-    const val GAP_EM = 0.055f
+    const val SQUEEZE = 0.76f
+    const val GAP_EM = 0.20f
     class Layout(val textSize: Float, val centers: FloatArray, val totalWidth: Float)
     /** [advanceEm] = glyph advance as a fraction of text size. */
     fun layout(text: String, targetWidth: Float, advanceEm: (String) -> Float): Layout {

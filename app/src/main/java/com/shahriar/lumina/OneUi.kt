@@ -45,6 +45,10 @@ data class SceneInfo(
     val timerLeftMs: Long = 0L,
     val showChrome: Boolean = true,   // widgets/now-bar/shortcuts (lock page)
     val aod: Boolean = false,
+    val showClock: Boolean = true,    // false = clean picture+effect only
+    val showWidgets: Boolean = true,
+    val showNowBar: Boolean = true,
+    val showShortcuts: Boolean = true,
 )
 
 object RealData {
@@ -309,7 +313,7 @@ internal fun drawOneUiOverlay(
 
     // Widgets row under the clock (ordered by selection).
     val widgets = s.widgets.split(",").map { it.trim() }.filter { it in LuminaSettings.WIDGET_NAMES }
-    if (widgets.isNotEmpty() && !info.aod) {
+    if (info.showWidgets && widgets.isNotEmpty() && !info.aod) {
         val cellW = w * 0.20f; val cellH = h * 0.052f
         val totalW = widgets.size * cellW + (widgets.size - 1) * w * 0.02f
         var x = (w - totalW) / 2f
@@ -362,7 +366,7 @@ internal fun drawOneUiOverlay(
     }
 
     // Notification style (icons / dots / cards) — real count when granted.
-    if (s.notifStyle != 0 && info.notifCount > 0) {
+    if (info.showWidgets && s.notifStyle != 0 && info.notifCount > 0) {
         val y = h * 0.60f
         when (s.notifStyle) {
             2 -> repeat(min(info.notifCount, 6)) { i ->
@@ -391,7 +395,7 @@ internal fun drawOneUiOverlay(
     }
 
     // Now Bar pill (music / charging / timer — real activity only).
-    if (s.nowBar && !info.aod) {
+    if (info.showNowBar && s.nowBar && !info.aod) {
         val text = when {
             info.musicTitle != null -> "♪ ${info.musicTitle.take(26)}  ${if (info.musicPlaying) "❚❚" else "▶"}"
             info.timerLeftMs > 0 -> "◷ Timer ${info.timerLeftMs / 60000}:${"%02d".format(info.timerLeftMs / 1000 % 60)}"
@@ -414,7 +418,7 @@ internal fun drawOneUiOverlay(
     }
 
     // Bottom-corner shortcuts.
-    if (s.shortcuts && !info.aod) {
+    if (info.showShortcuts && s.shortcuts && !info.aod) {
         listOf(s.shortcutLeft to w * 0.13f, s.shortcutRight to w * 0.87f).forEach { (idx, cx) ->
             if (idx >= LuminaSettings.SHORTCUT_NAMES.lastIndex) return@forEach
             val cy = h * 0.935f; val r = w * 0.062f
@@ -465,6 +469,7 @@ internal fun drawAltClock(
     }
     val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.typeface = typeface; textAlign = Paint.Align.CENTER; this.color = color
+        letterSpacing = 0.10f
     }
     val shrink = if (s.adaptiveClock) 0.92f else 1f
     when (s.clockStyle) {

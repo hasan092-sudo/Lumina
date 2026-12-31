@@ -5,7 +5,18 @@ OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects,
 plus the Samsung One UI lock-screen feature set, to any phone. All effects
 are original code; no copied assets or branding. No internet permission.
 
-## Layout (v2.0.0) — exactly the reference-video arrangement
+## Layout (v2.1.0) — reference-video arrangement, clean wallpaper
+
+**Wallpaper = clean picture + effect by default.** No clock, date, widgets,
+Now Bar or shortcuts are drawn on the live wallpaper, and the phone's own
+lock clock runs — Lumina clock/chrome is opt-in only (Home page toggles
+add clock/widgets/shortcuts/Now Bar to the wallpaper later if wanted;
+Clock panel toggle adds the Lumina lock clock). Editor is full-bleed
+(no inset card), gallery is light, panels are short (~1/4 screen, one
+tile row, drag up to expand). Side-by-side comparisons against the
+reference video are in `screenshots/compare-*.jpg` (remaining deliberate
+differences: full-bleed instead of the video's inset card, light gallery,
+and no clock by default — all per Shahriar's explicit corrections).
 
 **More themes gallery** (home): circular category icons (Albums, Wiggle,
 Flip cards, Glint, Origin sticker, Colorful, Film filter, Pet pals, Clock,

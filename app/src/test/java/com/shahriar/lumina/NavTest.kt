@@ -141,12 +141,12 @@ class NavTest {
     @Test fun clockDigitsNeverOverlap() {
         // Wide glyphs (like a phone font with negative side bearings):
         // boxes must still be separated by the fixed gap at max size.
-        for (time in listOf("0642", "2322", "8888")) {
+        for (time in listOf("0642", "2322", "8888", "1031", "1036")) {
             val layout = ClockLayout.layout(time, 1080f * 0.97f * 1.12f) { 0.62f }
             val half = ClockLayout.SQUEEZE * 0.62f * layout.textSize / 2f
             for (i in 0 until time.length - 1) {
                 val gap = (layout.centers[i + 1] - half) - (layout.centers[i] + half)
-                assertTrue("digits $i/${i + 1} of $time overlap: gap=$gap", gap > 0f)
+                assertTrue("digits $i/${i + 1} of $time overlap: gap=$gap", gap > 24f)
             }
             assertTrue(layout.centers.first() - half >= -1080f * 0.97f * 1.12f / 2f - 1f)
             assertTrue(layout.centers.last() + half <= 1080f * 0.97f * 1.12f / 2f + 1f)

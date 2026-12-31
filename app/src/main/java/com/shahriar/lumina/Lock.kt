@@ -338,7 +338,9 @@ fun LockScreen(
             flipNext = flip.next, flipProgress = flip.progress, flipDirection = flip.direction,
             videoMode = videoMode, charging = charging, hour = now.hour,
             info = RealData.sceneInfo(context, settings,
-                aod = progress.value < 0.5f),
+                aod = progress.value < 0.5f).copy(
+                showClock = settings.lockClock || progress.value < 0.5f,
+                showWidgets = true, showNowBar = true, showShortcuts = true),
         )
         if (settings.wallpaperSource == 1 && flip.bitmaps.size > 1) {
             Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 196.dp),

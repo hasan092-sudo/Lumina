@@ -182,7 +182,7 @@ class UiTest {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             LuminaTheme {
-                LockScreen(settings = LuminaSettings(), onDismiss = {}, onShortcut = {},
+                LockScreen(settings = LuminaSettings(lockClock = true, shortcuts = true), onDismiss = {}, onShortcut = {},
                     fixedTime = fixed, startExpanded = true)
             }
         }
@@ -523,7 +523,7 @@ class UiTest {
             LuminaShell(startInEditor = true, startPanel = EditorPanel.Depth) } }
         composeRule.mainClock.advanceTimeBy(4000)
         composeRule.onNodeWithContentDescription("Brush my subject")
-            .performScrollTo().performClick()
+            .assertIsDisplayed().performClick()
         composeRule.mainClock.advanceTimeBy(1500)
         composeRule.onNodeWithContentDescription("Done brush").assertIsDisplayed()
         val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
@@ -546,7 +546,7 @@ class UiTest {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             LuminaTheme {
-                LockScreen(settings = LuminaSettings(clockSize = 1.12f, tiltEnabled = false),
+                LockScreen(settings = LuminaSettings(clockSize = 1.12f, tiltEnabled = false, lockClock = true),
                     onDismiss = {}, onShortcut = {},
                     fixedTime = LocalDateTime.of(2026, 12, 31, 6, 42),
                     startExpanded = true)

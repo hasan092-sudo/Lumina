@@ -94,7 +94,10 @@ class TriggerService : Service() {
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.action) {
                     Intent.ACTION_SCREEN_ON -> {
-                        if (cycle.onScreenOn(SettingsStore(this@TriggerService).load().enabled)) launchLockClock()
+                        val st = SettingsStore(this@TriggerService).load()
+                        // Phone's own lock clock runs unless he opted into
+                        // Lumina lock chrome (v2.1).
+                        if (cycle.onScreenOn(st.enabled && st.lockChromeOn)) launchLockClock()
                     }
                     Intent.ACTION_USER_PRESENT -> {
                         cycle.onUserPresent()

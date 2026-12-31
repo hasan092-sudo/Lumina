@@ -24,7 +24,7 @@ data class LuminaSettings(
     val aodIntro: Boolean = true,
     val animSpeed: Float = 1.0f,          // 0.6 .. 1.6
     val lightSweep: Boolean = true,
-    val shortcuts: Boolean = true,
+    val shortcuts: Boolean = false, // opt-in (v2.1: phone's own by default)
     // Clock position is fixed by design (v1.3): no drag offsets. Legacy
     // saved offsets are ignored on load so upgraders get the centred clock.
     val clockX: Float = 0f,
@@ -69,8 +69,8 @@ data class LuminaSettings(
     val clockTransparency: Float = 0f, // 0..0.8
     val adaptiveClock: Boolean = true,
     val paletteColor: Int = 0xFF7DD3FC.toInt(),
-    val widgets: String = "battery,date", // ordered widget ids
-    val nowBar: Boolean = true,
+    val widgets: String = "", // ordered widget ids, opt-in
+    val nowBar: Boolean = false, // opt-in
     val shortcutLeft: Int = 0,      // see SHORTCUT_NAMES
     val shortcutRight: Int = 1,
     val frameShape: Int = 0,        // 0 None,1 Rounded,2 Arch,3 Circle
@@ -87,7 +87,18 @@ data class LuminaSettings(
     val materialStyle: Int = 2,     // 0 Opaque,1 Transparent,2 Glass (panels/widgets)
     val glowAccents: Boolean = true,
     val vibrantWidgets: Boolean = true,
+    // v2.1 (Shahriar): wallpaper = clean picture+effect, phone's own
+    // clock/widgets/shortcuts run by default. Lumina clock/chrome is
+    // opt-in everywhere, added later only if he wants.
+    val lockClock: Boolean = false,
+    val wallpaperClock: Boolean = false,
+    val wallpaperWidgets: Boolean = false,
+    val wallpaperShortcuts: Boolean = false,
+    val wallpaperNowBar: Boolean = false,
 ) {
+    /** Lock overlay only launches when he opted into Lumina lock chrome. */
+    val lockChromeOn: Boolean
+        get() = lockClock || widgets.isNotBlank() || nowBar || shortcuts
     fun coerced() = copy(
         zoom = zoom.coerceIn(1f, 2f), dim = dim.coerceIn(0f, 0.7f),
         clockSize = clockSize.coerceIn(0.7f, 1.12f),
@@ -181,7 +192,7 @@ class SettingsStore(context: Context) {
         aodIntro = prefs.getBoolean("aodIntro", true),
         animSpeed = prefs.getFloat("animSpeed", 1f),
         lightSweep = prefs.getBoolean("lightSweep", true),
-        shortcuts = prefs.getBoolean("shortcuts", true),
+        shortcuts = prefs.getBoolean("shortcuts", false),
         clockX = 0f, clockY = 0f, // legacy drag offsets migrated away (v1.3)
         wallpaperOffsetX = prefs.getFloat("wpOffX", 0f), wallpaperOffsetY = prefs.getFloat("wpOffY", 0f),
         tiltEnabled = prefs.getBoolean("tiltEnabled", true),
@@ -217,8 +228,8 @@ class SettingsStore(context: Context) {
         clockTransparency = prefs.getFloat("clockTransparency", 0f),
         adaptiveClock = prefs.getBoolean("adaptiveClock", true),
         paletteColor = prefs.getInt("paletteColor", 0xFF7DD3FC.toInt()),
-        widgets = prefs.getString("widgets", "battery,date") ?: "battery,date",
-        nowBar = prefs.getBoolean("nowBar", true),
+        widgets = prefs.getString("widgets", "") ?: "",
+        nowBar = prefs.getBoolean("nowBar", false),
         shortcutLeft = prefs.getInt("shortcutLeft", 0), shortcutRight = prefs.getInt("shortcutRight", 1),
         frameShape = prefs.getInt("frameShape", 0), frameColorIndex = prefs.getInt("frameColorIndex", 0),
         variation = prefs.getInt("variation", 0),
@@ -233,7 +244,21 @@ class SettingsStore(context: Context) {
         materialStyle = prefs.getInt("materialStyle", 2),
         glowAccents = prefs.getBoolean("glowAccents", true),
         vibrantWidgets = prefs.getBoolean("vibrantWidgets", true),
-    ).coerced()
+        lockClock = prefs.getBoolean("lockClock", false),
+        wallpaperClock = prefs.getBoolean("wallpaperClock", false),
+        wallpaperWidgets = prefs.getBoolean("wallpaperWidgets", false),
+        wallpaperShortcuts = prefs.getBoolean("wallpaperShortcuts", false),
+        wallpaperNowBar = prefs.getBoolean("wallpaperNowBar", false),
+    ).let { loaded ->
+        // v2.1 one-time migration: clear forced clock chrome from <=v2.0
+        // so wallpaper/lock are clean and the phone's own clock runs.
+        if (!prefs.getBoolean("cleanChromeV21", false)) {
+            prefs.edit().putBoolean("cleanChromeV21", true).apply()
+            loaded.copy(widgets = "", nowBar = false, shortcuts = false,
+                lockClock = false, wallpaperClock = false, wallpaperWidgets = false,
+                wallpaperShortcuts = false, wallpaperNowBar = false)
+        } else loaded
+    }.coerced()
     }
 
     fun save(s: LuminaSettings) {
@@ -281,6 +306,12 @@ class SettingsStore(context: Context) {
             .putInt("materialStyle", c.materialStyle)
             .putBoolean("glowAccents", c.glowAccents)
             .putBoolean("vibrantWidgets", c.vibrantWidgets)
+            .putBoolean("lockClock", c.lockClock)
+            .putBoolean("wallpaperClock", c.wallpaperClock)
+            .putBoolean("wallpaperWidgets", c.wallpaperWidgets)
+            .putBoolean("wallpaperShortcuts", c.wallpaperShortcuts)
+            .putBoolean("wallpaperNowBar", c.wallpaperNowBar)
+            .putBoolean("cleanChromeV21", true)
             .putBoolean("wiggleMigrated", true).apply()
     }
 }
