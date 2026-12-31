@@ -55,6 +55,69 @@ object WallpaperStore {
 
     fun customFile(context: Context) = File(context.filesDir, "wallpaper.jpg")
 
+    /** True if [file] is a decodable image (header + tiny decode). */
+    internal fun isReadableImage(file: File): Boolean {
+        if (!file.exists() || file.length() == 0L) return false
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(file.absolutePath, bounds) }
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            // Header alone can lie (truncated file): tiny decode must work.
+            return runCatching {
+                BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
+                    inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, 64, 64)
+                })?.recycle() != null
+            }.getOrDefault(false)
+        }
+        if (android.os.Build.VERSION.SDK_INT < 28) return false
+        return runCatching {
+            android.graphics.ImageDecoder.decodeBitmap(
+                android.graphics.ImageDecoder.createSource(file)) { d, info, _ ->
+                d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                d.setTargetSampleSize(sampleSizeFor(info.size.width, info.size.height, 64, 64))
+            }.recycle(); true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Self-heal poisoned saved state (v2.5.3): a corrupt/truncated saved
+     * picture or mask from a previous crash must not crash every fresh
+     * launch/tap. Quarantine bad files, reset a dangling "custom"
+     * wallpaper to a built-in, clear caches. His install recovers on
+     * upgrade without clearing data. Never throws.
+     */
+    @Synchronized
+    fun selfHeal(context: Context): Boolean {
+        var healed = false
+        runCatching {
+            val cf = customFile(context)
+            if (cf.exists() && !isReadableImage(cf)) {
+                val bad = File(cf.parentFile, cf.name + ".bad-" + System.currentTimeMillis())
+                if (!cf.renameTo(bad)) cf.delete()
+                healed = true
+            }
+            // Corrupt/oversized masks for any wallpaper.
+            context.filesDir.listFiles { f -> f.name.startsWith("mask_") }?.forEach { f ->
+                val ok = f.length() in 1..4_000_000 && runCatching {
+                    val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(f.absolutePath, b)
+                    b.outWidth == MaskLogic.MASK_W && b.outHeight == MaskLogic.MASK_H
+                }.getOrDefault(false)
+                if (!ok) { f.delete(); healed = true }
+            }
+            // Leftover import temps from killed processes.
+            context.filesDir.listFiles { f -> f.name.contains(".tmp") }
+                ?.forEach { it.delete() }
+            if (healed) {
+                cacheKey = null; cacheBitmap = null; blurKey = null; blurBitmap = null
+                val store = SettingsStore(context)
+                val s = store.load()
+                if (s.wallpaperId == "custom" && !cf.exists())
+                    store.save(s.copy(wallpaperId = "aurora", mediaRev = s.mediaRev + 1))
+            }
+        }
+        return healed
+    }
+
     /** Brush mask per wallpaper (PNG alpha), persisted in private storage. */
     fun maskFile(context: Context, wallpaperId: String) =
         File(context.filesDir, "mask_" + wallpaperId.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".png")
@@ -221,6 +284,9 @@ object WallpaperStore {
      * cannot OOM the editor/wallpaper. Any size/format; never throws.
      * Call OFF the main thread. (Photo-picker URIs are not persistable
      * — asking threw and the whole upload silently failed.) */
+    // Serialized: repeat imports (2nd, 10th, after background/process
+    // death) must never overlap on the same temp file or cache state.
+    @Synchronized
     fun saveCustom(context: Context, uri: Uri): Boolean {
         // Validate it is a real image first (header only, no full decode),
         // so a corrupt/unsupported file gives an error, not a crash, and
@@ -247,22 +313,55 @@ object WallpaperStore {
         }
         return try {
             val target = customFile(context)
-            val tmp = File(target.parentFile, target.name + ".tmp")
-            val input = context.contentResolver.openInputStream(uri) ?: return false
-            input.use { inp ->
-                FileOutputStream(tmp).use { out -> inp.copyTo(out, 64 * 1024) }
-            }
-            if (tmp.length() == 0L) { tmp.delete(); return false }
-            if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true); tmp.delete() }
-            cacheKey = null; blurKey = null
-            true
+            // Unique temp per import: a leftover .tmp from a killed
+            // process or an overlapping import can never collide.
+            val tmp = File(target.parentFile,
+                target.name + "." + System.nanoTime() + ".tmp")
+            try {
+                val input = context.contentResolver.openInputStream(uri) ?: return false
+                input.use { inp ->
+                    FileOutputStream(tmp).use { out -> inp.copyTo(out, 64 * 1024) }
+                }
+                if (tmp.length() == 0L) return false
+                // Verify the copy itself is a readable image before it
+                // replaces the good picture (truncated copy = refused).
+                val check = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                runCatching { BitmapFactory.decodeFile(tmp.absolutePath, check) }
+                if (check.outWidth <= 0 || check.outHeight <= 0) {
+                    // HEIC/HEIF: BitmapFactory can't read the header.
+                    val ok = android.os.Build.VERSION.SDK_INT >= 28 && runCatching {
+                        android.graphics.ImageDecoder.decodeBitmap(
+                            android.graphics.ImageDecoder.createSource(tmp)) { d, info, _ ->
+                            d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                            d.setTargetSampleSize(
+                                sampleSizeFor(info.size.width, info.size.height, 64, 64))
+                        }.recycle(); true
+                    }.getOrDefault(false)
+                    if (!ok) return false
+                }
+                if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true) }
+                // Drop cached display bitmaps so the next decode is fresh
+                // and the old huge bitmap is freed before it (no recycle:
+                // preview/wallpaper may still be drawing it).
+                cacheKey = null; cacheBitmap = null
+                blurKey = null; blurBitmap = null
+                true
+            } finally { tmp.delete() }
         } catch (e: Throwable) { false }
     }
 
+    @Synchronized
     fun bitmap(context: Context, settings: LuminaSettings): Bitmap {
+        // mediaRev + length + mtime: a second import in the same
+        // millisecond can never hit the previous picture's cache.
+        val cf = customFile(context)
         val key = settings.wallpaperId + ":" + settings.generativeTheme + ":" + settings.variation +
-            ":" + (if (settings.wallpaperId == "custom") customFile(context).lastModified() else 0L)
+            ":" + settings.mediaRev +
+            ":" + (if (settings.wallpaperId == "custom") "${cf.length()}:${cf.lastModified()}" else "0")
         cacheBitmap?.let { if (cacheKey == key) return it }
+        // Free the old display bitmaps BEFORE decoding the new one:
+        // holding both huge bitmaps (+blur) OOM-crashed repeat imports.
+        cacheBitmap = null; cacheKey = null; blurBitmap = null; blurKey = null
         var bmp = runCatching {
             when {
                 settings.wallpaperId == "generative" -> Generative.generate(settings.generativeTheme)
@@ -290,6 +389,7 @@ object WallpaperStore {
     }
 
     /** Frosted version: heavy downscale + box blur, cached — never blurred per frame. */
+    @Synchronized
     fun blurred(context: Context, settings: LuminaSettings): Bitmap {
         val src = bitmap(context, settings)
         val key = cacheKey + ":" + settings.blur

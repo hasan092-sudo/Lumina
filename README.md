@@ -5,6 +5,17 @@ OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects,
 plus the Samsung One UI lock-screen feature set, to any phone. All effects
 are original code; no copied assets or branding. No internet permission.
 
+## Layout (v2.5.3) — repeat-upload / background-resume fix
+
+Second/tenth picture uploads always work, including after leaving the
+app in the background or process death: imports are serialized with a
+unique temp file, the copied file is verified before replacing the
+previous picture, cached display bitmaps are freed before each fresh
+decode (no double-huge-bitmap OOM), the bitmap cache key includes
+mediaRev+length+mtime, each import is persisted immediately with a
+fresh mediaRev, and settings reload on resume. Original picture is
+still stored byte-for-byte.
+
 ## Layout (v2.5.2) — big image upload fix, original preserved
 
 Any-size picture upload works without crash: import runs off the main

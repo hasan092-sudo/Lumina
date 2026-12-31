@@ -149,6 +149,75 @@ class OneUiTest {
         src.delete(); bad.delete(); stored.delete()
     }
 
+    @Test fun repeatImportsAlwaysWork() {
+        // v2.5.3: second/tenth upload after background/process death
+        // was refused or crashed. Import A -> B -> A, all byte-identical,
+        // display bitmap always the latest picture.
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        fun makePic(name: String, color: Int): java.io.File {
+            val f = java.io.File(context.cacheDir, name)
+            val b = Bitmap.createBitmap(1200, 900, Bitmap.Config.ARGB_8888)
+            b.eraseColor(color)
+            f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            b.recycle(); return f
+        }
+        val a = makePic("rep-a.jpg", Color.rgb(220, 30, 30))
+        val bPic = makePic("rep-b.jpg", Color.rgb(30, 30, 220))
+        // Leftover temp from a killed process must not block imports.
+        java.io.File(context.filesDir, "wallpaper.jpg.tmp").writeBytes(ByteArray(64))
+        var rev = 500000L
+        for (src in listOf(a, bPic, a, bPic)) {
+            assertTrue(WallpaperStore.saveCustom(context, android.net.Uri.fromFile(src)))
+            assertTrue("original preserved byte-for-byte",
+                src.readBytes().contentEquals(WallpaperStore.customFile(context).readBytes()))
+            val disp = WallpaperStore.bitmap(context,
+                LuminaSettings(wallpaperId = "custom", mediaRev = ++rev))
+            val px = disp.getPixel(disp.width / 2, disp.height / 2)
+            val expectRed = src === a
+            assertTrue("latest picture shown",
+                if (expectRed) Color.red(px) > 150 && Color.blue(px) < 100
+                else Color.blue(px) > 150 && Color.red(px) < 100)
+        }
+        // Simulated process death: fresh store load, import still works
+        // and mediaRev keeps advancing from persisted state.
+        val store = SettingsStore(context)
+        val before = store.load()
+        assertTrue(WallpaperStore.saveCustom(context, android.net.Uri.fromFile(a)))
+        val next = PhotoApply.applied(store.load())
+        store.save(next)
+        assertEquals(before.mediaRev + 1, SettingsStore(context).load().mediaRev)
+        assertEquals("custom", SettingsStore(context).load().wallpaperId)
+        a.delete(); bPic.delete(); WallpaperStore.customFile(context).delete()
+    }
+
+    @Test fun selfHealRecoversPoisonedSavedState() {
+        // v2.5.3: corrupt saved picture/mask crashed every fresh tap.
+        // Upgrade must recover without clearing data.
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = SettingsStore(context)
+        store.save(LuminaSettings(wallpaperId = "custom", mediaRev = 777L))
+        WallpaperStore.customFile(context).writeBytes(ByteArray(8192) { 0x41 })
+        WallpaperStore.maskFile(context, "custom").writeBytes(ByteArray(999999) { 0x55 })
+        assertTrue(WallpaperStore.selfHeal(context))
+        assertTrue(!WallpaperStore.customFile(context).exists())
+        assertTrue(!WallpaperStore.maskFile(context, "custom").exists())
+        val healed = SettingsStore(context).load()
+        assertEquals("aurora", healed.wallpaperId)
+        assertEquals(778L, healed.mediaRev)
+        // Bitmap load after heal is clean, and a fresh import works.
+        assertTrue(WallpaperStore.bitmap(context, healed).width > 0)
+        val src = java.io.File(context.cacheDir, "heal-src.jpg")
+        val b = Bitmap.createBitmap(800, 600, Bitmap.Config.ARGB_8888)
+        b.eraseColor(Color.GREEN)
+        src.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        b.recycle()
+        assertTrue(WallpaperStore.saveCustom(context, android.net.Uri.fromFile(src)))
+        assertTrue(src.readBytes().contentEquals(
+            WallpaperStore.customFile(context).readBytes()))
+        src.delete(); WallpaperStore.customFile(context).delete()
+        context.filesDir.listFiles { f -> f.name.contains(".bad-") }?.forEach { it.delete() }
+    }
+
     @Test fun labelStickersAndPresetsExist() {
         assertTrue(StickerLogic.NAMES.contains("Label: Love"))
         val decoded = StickerLogic.decode("10,0.5,0.5,1.0,0.0")

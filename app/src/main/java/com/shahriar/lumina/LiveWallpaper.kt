@@ -132,6 +132,8 @@ class LuminaWallpaperService : WallpaperService() {
 
         override fun onCreate(holder: SurfaceHolder) {
             super.onCreate(holder)
+            runCatching { WallpaperStore.selfHeal(this@LuminaWallpaperService) }
+            settings = store.load()
             prefs.registerOnSharedPreferenceChangeListener(this)
             reloadMedia(force = true)
         }

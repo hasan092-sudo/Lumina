@@ -75,7 +75,11 @@ enum class EditorPanel { Combinations, Wallpapers, Decoration, Depth, Clock, Wid
 fun LuminaShell(resumeTick: Int = 0, startInEditor: Boolean = false,
                 startPanel: EditorPanel? = null, startPage: Int = 0) {
     val context = LocalContext.current
-    val store = remember { SettingsStore(context) }
+    // Self-heal poisoned saved picture/mask before anything loads it.
+    val store = remember {
+        runCatching { WallpaperStore.selfHeal(context) }
+        SettingsStore(context)
+    }
     var settings by remember { mutableStateOf(store.load().wiggleOnly()) }
     var applied by remember { mutableStateOf(settings) }
     var inEditor by remember { mutableStateOf(startInEditor) }
@@ -84,6 +88,16 @@ fun LuminaShell(resumeTick: Int = 0, startInEditor: Boolean = false,
     val editor = remember { EditorState() }
     val holder = rememberMaskHolder(settings.wallpaperId)
     var splashDone by remember { mutableStateOf(false) }
+
+    // Returning from background / process death: reload persisted
+    // settings (an import saved while backgrounded must show up),
+    // unless he is mid-edit with unapplied changes.
+    LaunchedEffect(resumeTick) {
+        if (resumeTick > 0 && !inEditor) {
+            val fresh = store.load().wiggleOnly()
+            settings = fresh; applied = fresh
+        }
+    }
 
     fun update(next: LuminaSettings) { settings = next.wiggleOnly() }
     fun cancel() { settings = applied; brushScreen = false; editor.brushing = false; inEditor = false }
@@ -144,18 +158,36 @@ private fun LuminaSettings.wiggleOnly() = copy(
 private fun PickPicture(settings: LuminaSettings, onPick: (LuminaSettings) -> Unit) {
     val context = LocalContext.current
     var importing by remember { mutableStateOf(false) }
+    // Fresh entry (incl. after background/process death) always starts
+    // un-blocked: a stuck "importing" refused every later picture.
+    LaunchedEffect(Unit) { importing = false }
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        if (uri != null && !importing) {
+        if (uri == null) importing = false
+        else if (!importing) {
             // Import OFF the main thread: a big picture decoded/copied
-            // on the UI thread froze and crashed the app.
+            // on the UI thread froze and crashed the app. Use the
+            // application context + persist immediately, so background
+            // reclaim / process death cannot lose the import or leave
+            // the callback writing into a dead composition.
             importing = true
+            val appContext = context.applicationContext
             Thread {
-                val ok = WallpaperStore.saveCustom(context, uri)
+                val ok = WallpaperStore.saveCustom(appContext, uri)
+                val next = if (ok) {
+                    val store = SettingsStore(appContext)
+                    PhotoApply.applied(store.load()).also {
+                        store.save(it)
+                        // Warm the display cache off-thread so tapping
+                        // into the editor never decodes huge on UI thread.
+                        runCatching { WallpaperStore.bitmap(appContext, it) }
+                        runCatching { WallpaperStore.blurred(appContext, it) }
+                    }
+                } else null
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     importing = false
-                    if (ok) onPick(PhotoApply.applied(settings))
-                    else Toast.makeText(context,
+                    if (next != null) onPick(next)
+                    else Toast.makeText(appContext,
                         "Could not load that picture. Try another one.",
                         Toast.LENGTH_LONG).show()
                 }
