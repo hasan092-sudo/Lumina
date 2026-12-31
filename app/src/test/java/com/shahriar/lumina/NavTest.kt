@@ -121,12 +121,12 @@ class NavTest {
 
     @Test fun sheetHeightsAreScreenProportions() {
         // Tall phone 914dp: peek 25%, expanded 55% — clock never clipped.
-        assertEquals(228.5f, SheetLayout.height(914.dp, false).value, 0.01f)
+        assertEquals(255.92f, SheetLayout.height(914.dp, false).value, 0.01f)
         assertEquals(502.7f, SheetLayout.height(914.dp, true).value, 0.01f)
-        assertTrue(SheetLayout.PEEK_FRACTION in 0.22f..0.28f)
+        assertTrue(SheetLayout.PEEK_FRACTION in 0.25f..0.31f)
         assertTrue(SheetLayout.EXPANDED_FRACTION in 0.50f..0.60f)
         // Canvas above peek sheet + ~10% nav stays dominant.
-        assertTrue(SheetLayout.canvasVisibleFraction(0.10f) >= 0.65f)
+        assertTrue(SheetLayout.canvasVisibleFraction(0.10f) >= 0.60f)
     }
 
     @Test fun pillGeometryStaysInsideBar() {
@@ -136,5 +136,20 @@ class NavTest {
         assertEquals(0f, PillLayout.clampedOffsetPx(-40f, 1005f, 201f), 0.01f)
         assertEquals(804f, PillLayout.clampedOffsetPx(900f, 1005f, 201f), 0.01f)
         assertEquals(402f, PillLayout.clampedOffsetPx(402f, 1005f, 201f), 0.01f)
+    }
+
+    @Test fun clockDigitsNeverOverlap() {
+        // Wide glyphs (like a phone font with negative side bearings):
+        // boxes must still be separated by the fixed gap at max size.
+        for (time in listOf("0642", "2322", "8888")) {
+            val layout = ClockLayout.layout(time, 1080f * 0.97f * 1.12f) { 0.62f }
+            val half = ClockLayout.SQUEEZE * 0.62f * layout.textSize / 2f
+            for (i in 0 until time.length - 1) {
+                val gap = (layout.centers[i + 1] - half) - (layout.centers[i] + half)
+                assertTrue("digits $i/${i + 1} of $time overlap: gap=$gap", gap > 0f)
+            }
+            assertTrue(layout.centers.first() - half >= -1080f * 0.97f * 1.12f / 2f - 1f)
+            assertTrue(layout.centers.last() + half <= 1080f * 0.97f * 1.12f / 2f + 1f)
+        }
     }
 }

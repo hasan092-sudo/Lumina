@@ -397,14 +397,18 @@ fun EffectsTab(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SectionCard(1, "Combinations", "One tap sets effect, filter and tint together") {
+    var sub by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableIntStateOf(1) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PanelTabs(listOf("Combinations", "Dynamic effects", "Effect area"), sub) { sub = it }
+        if (sub == 0) SectionCard(1, "Combinations", "One tap sets effect, filter and tint together") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Presets.ALL.forEach { preset ->
-                        Column(Modifier.size(width = 140.dp, height = 108.dp)
+                        Column(Modifier.size(width = 108.dp, height = 152.dp)
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Brush.linearGradient(listOf(Panel2, Panel)))
+                            .background(Brush.verticalGradient(listOf(
+                                LuminaDesign.VioletDeep.copy(alpha = 0.55f), Panel)))
                             .border(1.dp, LuminaDesign.Hairline, RoundedCornerShape(20.dp))
                             .pressScale {
                                 val next = preset.apply(settings)
@@ -414,19 +418,21 @@ fun EffectsTab(
                                     Toast.LENGTH_SHORT).show()
                             }
                             .semantics { contentDescription = "Combination ${preset.name}" }
-                            .padding(14.dp)) {
-                            Text(preset.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                            Spacer(Modifier.height(5.dp))
-                            Text(preset.blurb, fontSize = 11.sp, color = Muted, lineHeight = 15.sp)
+                            .padding(11.dp)) {
+                            Text("09:40", fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                                color = Color.White.copy(alpha = 0.92f))
+                            Spacer(Modifier.weight(1f))
+                            Text(preset.name, fontSize = 13.sp, maxLines = 1, fontWeight = FontWeight.Bold, color = Color.White)
+                            Spacer(Modifier.height(3.dp))
+                            Text(preset.blurb, fontSize = 10.5.sp, color = Muted, lineHeight = 14.sp, maxLines = 2)
                         }
                     }
                 }
             }
-        SectionCard(2, "Dynamic effect", "What the wallpaper does when the phone moves") {
+        if (sub == 1) SectionCard(2, "Dynamic effect", "When the phone moves") {
                 if (settings.wallpaperSource == 2) {
-                    Text("Video mode: Wiggle jelly cannot deform a video surface, so it pauses here. " +
-                        "Glint, Glowing, filters, stickers and the pet still work over your video.",
-                        fontSize = 12.sp, color = Accent2, lineHeight = 17.sp)
+                    Text("Video mode: Wiggle pauses; Glint/Glowing still work.",
+                        fontSize = 11.5.sp, color = Accent2)
                 }
                 // Picker grid in diagram order: Wiggle, Glint, Flip is a source,
                 // Glowing, Water Drop, Waves, Liquid Glass, None.
@@ -437,7 +443,7 @@ fun EffectsTab(
                             val name = LuminaSettings.EFFECT_NAMES[index]
                             val selected = settings.dynamicEffect == index
                             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(0.85f).clip(RoundedCornerShape(16.dp))
+                                Box(Modifier.fillMaxWidth().aspectRatio(1.05f).clip(RoundedCornerShape(16.dp))
                                     .background(Brush.linearGradient(when (index) {
                                         4 -> listOf(Color(0xFF831843), Color(0xFFF472B6))
                                         5 -> listOf(Color(0xFF164E63), Color(0xFFA5F3FC))
@@ -465,10 +471,9 @@ fun EffectsTab(
                         repeat(4 - rowIdx.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
-                Text("Flip Cards lives in the Wallpaper tab (it switches your photos on tilt).",
-                    fontSize = 12.sp, color = Muted)
+                Text("Flip Cards is in the Wallpaper tab.", fontSize = 11.5.sp, color = Muted)
             }
-        SectionCard(3, "${LuminaSettings.EFFECT_NAMES[settings.dynamicEffect]} controls",
+        if (sub == 1) SectionCard(3, "${LuminaSettings.EFFECT_NAMES[settings.dynamicEffect]} controls",
                 "Only the selected effect's controls, live in the preview") {
                 when (settings.dynamicEffect) {
                     LuminaSettings.EFFECT_WIGGLE -> {
@@ -477,18 +482,18 @@ fun EffectsTab(
                         SettingSlider("Bounciness", "${(settings.wiggleBounciness * 100).toInt()}%",
                             settings.wiggleBounciness, 0f..1f) { update(settings.copy(wiggleBounciness = it)) }
                         Button(onClick = { editor.testTrigger++ },
-                            modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                            Text("Test wiggle — shake the jelly", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Test wiggle — shake the jelly", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         }
-                        Text("On the lock screen: gently shake the phone, or drag the wallpaper and let go.",
-                            fontSize = 12.sp, color = Muted)
+                        Text("Shake gently, or drag the wallpaper and let go.",
+                            fontSize = 11.5.sp, color = Muted)
                     }
                     LuminaSettings.EFFECT_GLINT -> {
                         SettingSlider("Glint intensity", "${(settings.glintIntensity * 100).toInt()}%",
                             settings.glintIntensity, 0f..1f) { update(settings.copy(glintIntensity = it)) }
-                        Text("Tilt the phone — holographic light sweeps across the wallpaper.",
-                            fontSize = 12.sp, color = Muted)
+                        Text("Tilt — holographic light sweeps across.",
+                            fontSize = 11.5.sp, color = Muted)
                     }
                     LuminaSettings.EFFECT_GLOWING -> {
                         SettingSlider("Breathing speed", "${(settings.glowSpeed * 100).toInt()}%",
@@ -496,31 +501,29 @@ fun EffectsTab(
                         SettingSlider("Glow intensity", "${(settings.glowIntensity * 100).toInt()}%",
                             settings.glowIntensity, 0f..1f) { update(settings.copy(glowIntensity = it)) }
                     }
-                    0 -> Text("No dynamic effect. The glass clock and tilt parallax still work. " +
-                        "Pick Wiggle above for the jelly wobble.", fontSize = 13.sp, color = Muted, lineHeight = 19.sp)
-                    else -> Text("This effect follows your shake and tilt automatically. " +
-                        "Refraction strength is in the Clock tab, under Glass.",
-                        fontSize = 13.sp, color = Muted, lineHeight = 19.sp)
+                    0 -> Text("No dynamic effect — pick Wiggle above for the jelly wobble.",
+                        fontSize = 12.sp, color = Muted, lineHeight = 16.sp)
+                    else -> Text("Follows shake and tilt. Refraction is in Clock → Glass.",
+                        fontSize = 12.sp, color = Muted, lineHeight = 16.sp)
                 }
             }
-        SectionCard(4, "Effect area", "Full screen, or only where you brush") {
-                SegmentedRow(listOf("Full screen", "Custom brush"), settings.effectArea,
+        if (sub == 2) SectionCard(4, "Effect area", "Full screen or brushed") {
+                SegmentedRow(listOf("Full image", "Custom"), settings.effectArea,
                     "Effect area") { area ->
                     update(settings.copy(effectArea = area))
                     editor.brushing = area == 1
                 }
                 if (settings.effectArea == 1) {
-                    Text("Paint on the preview above — the effect renders only where you brush. " +
-                        "Strokes save automatically.", fontSize = 12.sp, color = Muted, lineHeight = 17.sp)
-                    SettingSlider("Brush size", "${(editor.brushSize * 100).toInt()}%", editor.brushSize, 0f..1f) {
-                        editor.brushSize = it
-                    }
+                    Text("Paint on the canvas — effect only where you brush.",
+                        fontSize = 11.5.sp, color = Muted)
+                    SettingSlider("Brush size", "${(editor.brushSize * 100).toInt()}%",
+                        editor.brushSize, 0f..1f, waveEnds = true) { editor.brushSize = it }
                     SettingSwitch("Eraser", "Erase painted effect area instead of painting", editor.eraser) {
                         editor.eraser = it
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = { editor.brushing = !editor.brushing },
-                            modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (editor.brushing) Accent2 else Accent)) {
                             Text(if (editor.brushing) "Brushing… stop" else "Start brushing",
@@ -529,13 +532,13 @@ fun EffectsTab(
                         }
                         OutlinedButton(onClick = {
                             holder.clear(); holder.save(context, settings.wallpaperId)
-                        }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(16.dp)) {
+                        }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp)) {
                             Text("Clear area", color = Color.White, fontSize = 13.sp, maxLines = 1)
                         }
                     }
                 }
             }
-        SectionCard(5, "Depth", "The clock sits behind your brushed subject") {
+        if (sub == 2) SectionCard(5, "Depth", "Clock behind subject") {
                 SettingSwitch("Depth — clock behind subject",
                     "Brush your subject, and it stands in front of the glass clock",
                     settings.depthEnabled) { on ->
@@ -545,18 +548,16 @@ fun EffectsTab(
                 if (settings.depthEnabled) {
                     val coverage = remember(holder.version) { holder.coverage() }
                     if (coverage < 0.005f) {
-                        Text("Nothing brushed yet: paint over your subject (person, pet, flower) " +
-                            "on the preview. That painted part will cover the clock.",
-                            fontSize = 12.sp, color = Accent2, lineHeight = 17.sp)
+                        Text("Paint over your subject on the canvas — it will cover the clock.",
+                            fontSize = 11.5.sp, color = Accent2, lineHeight = 15.sp)
                         Button(onClick = { editor.brushing = true },
-                            modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                            Text("Brush my subject now", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Brush my subject now", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         }
                     } else {
-                        Text("Subject painted. Tilt the phone — subject and background move at " +
-                            "different rates, so the clock sits between them.",
-                            fontSize = 12.sp, color = Muted, lineHeight = 17.sp)
+                        Text("Subject painted — tilt to see the clock sit behind it.",
+                            fontSize = 11.5.sp, color = Muted)
                     }
                 }
             }
@@ -573,8 +574,11 @@ fun DecorateTab(
     scrollState: androidx.compose.foundation.ScrollState,
     editor: EditorState = remember { EditorState() },
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SectionCard(1, "Wallpaper filter", "Film and colour looks for your photo") {
+    var sub by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableIntStateOf(0) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PanelTabs(listOf("Filters", "Stickers", "Pet", "Text"), sub) { sub = it }
+        if (sub == 0) SectionCard(1, "Wallpaper filter", "Film and colour looks for your photo") {
                 LuminaSettings.FILTER_NAMES.chunked(4).forEach { rowNames ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         rowNames.forEach { name ->
@@ -599,14 +603,14 @@ fun DecorateTab(
                         settings.filterIntensity, 0f..1f) { update(settings.copy(filterIntensity = it)) }
                 }
             }
-        SectionCard(2, "Stickers", "Tap to add, then drag on the canvas") {
-                Text("My photo uses your wallpaper photo as a sticker.",
-                    fontSize = 12.sp, color = Muted)
+        if (sub == 1) SectionCard(2, "Stickers", "Tap to add, drag on canvas") {
+                Text("My photo = your wallpaper photo as a sticker.",
+                    fontSize = 11.5.sp, color = Muted)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StickerLogic.NAMES.forEachIndexed { type, name ->
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.size(62.dp).clip(RoundedCornerShape(18.dp))
+                            Box(Modifier.size(54.dp).clip(RoundedCornerShape(18.dp))
                                 .background(Brush.linearGradient(listOf(Panel2, Panel)))
                                 .border(1.dp, LuminaDesign.Hairline, RoundedCornerShape(18.dp))
                                 .pressScale {
@@ -630,7 +634,7 @@ fun DecorateTab(
                 val list = StickerLogic.decode(settings.stickerData)
                 if (list.isEmpty()) {
                     Text("No stickers yet — tap one above to place it.",
-                        fontSize = 13.sp, color = Muted)
+                        fontSize = 12.sp, color = Muted)
                 } else {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -665,30 +669,28 @@ fun DecorateTab(
                             moved.removeAt(editor.selectedSticker)
                             editor.selectedSticker = -1
                             update(settings.copy(stickerData = StickerLogic.encode(moved)))
-                        }, modifier = Modifier.fillMaxWidth().height(52.dp),
+                        }, modifier = Modifier.fillMaxWidth().height(48.dp),
                             shape = RoundedCornerShape(16.dp)) {
                             Text("Delete selected sticker", color = Color(0xFFFDA4AF))
                         }
                     } else {
-                        Text("Select a sticker above to resize, rotate or delete it.",
-                            fontSize = 12.sp, color = Muted)
+                        Text("Select a sticker to resize, rotate or delete.",
+                            fontSize = 11.5.sp, color = Muted)
                     }
                 }
             }
-        SectionCard(3, "Pet companion", "A little pet that lives on your lock screen") {
+        if (sub == 2) SectionCard(3, "Pet companion", "On your lock screen") {
                 SettingSwitch("Show pet companion",
-                    "Breathes, blinks, leans with tilt, bounces when shaken, " +
-                        "sleeps at night and shows a bolt while charging",
+                    "Breathes, blinks, leans with tilt, sleeps at night",
                     settings.petEnabled) { update(settings.copy(petEnabled = it)) }
                 if (settings.petEnabled) {
                     SegmentedRow(listOf("Cat", "Dog", "Bunny"), settings.petType, "Pet") {
                         update(settings.copy(petType = it))
                     }
-                    Text("Drag the pet on the canvas (deselect stickers first).",
-                        fontSize = 12.sp, color = Muted)
+                    Text("Drag the pet on the canvas.", fontSize = 11.5.sp, color = Muted)
                 }
             }
-        SectionCard(4, "Your text", "A signature or motto on the lock screen") {
+        if (sub == 3) SectionCard(4, "Your text", "Signature or motto") {
                 OutlinedTextField(
                     value = settings.customText,
                     onValueChange = { update(settings.copy(customText = it.take(40))) },
@@ -716,8 +718,7 @@ fun DecorateTab(
                                 .semantics { contentDescription = "Text colour ${i + 1}" })
                         }
                     }
-                    Text("Drag the text on the canvas to place it.",
-                        fontSize = 12.sp, color = Muted)
+                    Text("Drag the text on the canvas.", fontSize = 11.5.sp, color = Muted)
                 }
             }
     }

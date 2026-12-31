@@ -99,11 +99,11 @@ class UiTest {
         composeRule.onNodeWithText("Source").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Wallpaper source Built-in")
             .performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Panel tab Choose").performClick()
         composeRule.onNodeWithContentDescription("Deep Ocean").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Panel tab Frame").performClick()
         composeRule.onNodeWithText("Wallpaper zoom").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Pinch crop").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("The clock sits fixed in its designed position — only the photo moves.")
-            .performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Reset crop").performScrollTo().assertIsDisplayed()
         composeRule.onRoot().captureRoboImage(File(shotDir, "tab-wallpaper.png"))
     }
@@ -115,13 +115,16 @@ class UiTest {
                 scrollState = androidx.compose.foundation.ScrollState(0), onResetAll = {}) }
         } }
         composeRule.onNodeWithText("Clock size").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Time format 12-hour · 0216 AM")
+        composeRule.onNodeWithContentDescription("Time format 12-hour")
             .performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Panel tab Glass").performClick()
         composeRule.onNodeWithText("Glass opacity").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Tint Sky").performScrollTo().performClick()
         composeRule.onNodeWithText("Refraction").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Panel tab Animation").performClick()
         composeRule.onNodeWithText("AOD intro").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Tilt & shake effect").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Panel tab Permissions").performClick()
         composeRule.onNodeWithText("Notifications").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("How it works — honestly").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Reset all settings").performScrollTo().assertIsDisplayed()
@@ -225,7 +228,8 @@ class UiTest {
         composeRule.onNodeWithContentDescription("Effect Water Drop").assertExists()
         composeRule.onNodeWithContentDescription("Effect Liquid Glass").assertExists()
         // Auto-save: choosing an effect writes through immediately, no Apply.
-        composeRule.onNodeWithContentDescription("Effect area Custom brush")
+        composeRule.onNodeWithContentDescription("Panel tab Effect area").performClick()
+        composeRule.onNodeWithContentDescription("Effect area Custom")
             .performScrollTo().performClick()
         assertEquals(1, saved?.effectArea)
         composeRule.onNodeWithText("Brush size").performScrollTo().assertIsDisplayed()
@@ -359,9 +363,11 @@ class UiTest {
                     scrollState = androidx.compose.foundation.ScrollState(0)) }
             }
         } }
+        composeRule.onNodeWithContentDescription("Panel tab Combinations").performClick()
         composeRule.onNodeWithContentDescription("Combination Wiggle Pop")
             .performScrollTo().performClick()
         assertEquals(4, saved?.dynamicEffect)
+        composeRule.onNodeWithContentDescription("Panel tab Dynamic effects").performClick()
         composeRule.onNodeWithContentDescription("Effect Wiggle").performScrollTo().performClick()
         composeRule.onNodeWithText("Wiggle strength").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Bounciness").performScrollTo().assertIsDisplayed()
@@ -370,11 +376,14 @@ class UiTest {
         decorate = true
         composeRule.onNodeWithContentDescription("Filter Film").performScrollTo().performClick()
         assertEquals(1, saved?.filterIndex)
+        composeRule.onNodeWithContentDescription("Panel tab Pet").performClick()
         composeRule.onNodeWithText("Show pet companion").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Panel tab Stickers").performClick()
         composeRule.onNodeWithContentDescription("Add sticker Star")
             .performScrollTo().performClick()
         assertTrue((saved?.stickerData ?: "").isNotBlank())
         composeRule.onNodeWithText("Delete selected sticker").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Panel tab Text").performClick()
         composeRule.onNodeWithContentDescription("Custom text input").performScrollTo().assertIsDisplayed()
         composeRule.onRoot().captureRoboImage(File(shotDir, "tab-decorate.png"))
     }
@@ -387,11 +396,14 @@ class UiTest {
         } }
         composeRule.onNodeWithContentDescription("Wallpaper source Flip Cards")
             .performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Panel tab Choose").performClick()
         composeRule.onNodeWithText("Add flip photos").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Flip transition Zoom")
             .performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Panel tab Source").performClick()
         composeRule.onNodeWithContentDescription("Wallpaper source Video")
             .performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Panel tab Choose").performClick()
         composeRule.onNodeWithText("Choose my video").performScrollTo().assertIsDisplayed()
         composeRule.onRoot().captureRoboImage(File(shotDir, "wallpaper-sources.png"))
     }
@@ -446,13 +458,25 @@ class UiTest {
             composeRule.onNodeWithContentDescription("Tab $label").assertIsDisplayed()
         }
         composeRule.onNodeWithText(sheetText).assertExists()
+        // v1.6 density gate: first controls visible inside the peek panel,
+        // no help paragraphs in peek.
+        val sheetBounds = composeRule.onNodeWithContentDescription("Controls sheet")
+            .fetchSemanticsNode().boundsInRoot
+        val controlBounds = composeRule.onNodeWithText(sheetText)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("peek control $sheetText $controlBounds must be inside sheet $sheetBounds",
+            controlBounds.top >= sheetBounds.top - 1f &&
+            controlBounds.bottom <= sheetBounds.bottom + 1f)
+        composeRule.onNodeWithText("How it works — honestly").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Close panel").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Preview — tilt your device").assertIsDisplayed()
         // v1.4.1 layout gates at real tall-phone aspect (1080x2400):
         val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
         val sheet = composeRule.onNodeWithContentDescription("Controls sheet")
             .fetchSemanticsNode().boundsInRoot
         val sheetFrac = sheet.height / root.height
-        assertTrue("sheet peek fraction $sheetFrac must be ~0.25",
-            sheetFrac in 0.20f..0.30f)
+        assertTrue("sheet peek fraction $sheetFrac must be ~0.28",
+            sheetFrac in 0.24f..0.32f)
         val pill = composeRule.onNodeWithContentDescription("Nav selection pill")
             .fetchSemanticsNode().boundsInRoot
         assertTrue("nav pill $pill must stay inside root $root",
@@ -463,13 +487,34 @@ class UiTest {
             kotlin.math.abs(pill.left - tabNode.left) < 4f &&
             kotlin.math.abs(pill.width - tabNode.width) < 4f)
         composeRule.onRoot().captureRoboImage(File(shotDir, file))
+        // Expanded panel shot for the same area.
+        composeRule.onNodeWithContentDescription("Expand controls").performClick()
+        composeRule.mainClock.advanceTimeBy(3000)
+        composeRule.onRoot().captureRoboImage(
+            File(shotDir, file.replace(".png", "-expanded.png")))
+        composeRule.onNodeWithContentDescription("Collapse controls").performClick()
+        composeRule.mainClock.advanceTimeBy(3000)
     }
 
     @Test fun canvasHomeScreenshot() = canvasShot(Tab.Home, "canvas-home.png", "Effect is OFF")
     @Test fun canvasWallpaperScreenshot() = canvasShot(Tab.Wallpaper, "canvas-wallpaper.png", "Source")
-    @Test fun canvasEffectsScreenshot() = canvasShot(Tab.Effects, "canvas-effects.png", "Combinations")
-    @Test fun canvasDecorateScreenshot() = canvasShot(Tab.Decorate, "canvas-decorate.png", "Wallpaper filter")
+    @Test fun canvasEffectsScreenshot() = canvasShot(Tab.Effects, "canvas-effects.png", "Dynamic effects")
+    @Test fun canvasDecorateScreenshot() = canvasShot(Tab.Decorate, "canvas-decorate.png", "Filters")
     @Test fun canvasClockScreenshot() = canvasShot(Tab.Clock, "canvas-clock.png", "Clock size")
+
+    @Test fun lockClockDigitsNoOverlapScreenshot() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            LuminaTheme {
+                LockScreen(settings = LuminaSettings(clockSize = 1.12f, tiltEnabled = false),
+                    onDismiss = {}, onShortcut = {},
+                    fixedTime = LocalDateTime.of(2026, 12, 31, 6, 42),
+                    startExpanded = true)
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.onRoot().captureRoboImage(File(shotDir, "lock-0642.png"))
+    }
 
     @Test fun canvasClockSheetExpandedScreenshot() {
         composeRule.mainClock.autoAdvance = false

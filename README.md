@@ -4,15 +4,21 @@ Original Android app (package `com.shahriar.lumina`) that brings the
 OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects to
 any phone. All effects are original code; no copied assets or branding.
 
-## Layout (v1.5.0) — full-screen canvas editor
+## Layout (v1.6.0) — full-screen canvas, short tile panel
 
 Like a lock-screen editor: the photo fills the **whole screen** as the
 canvas with the glass clock/date overlaid. A slim top bar carries the logo,
 area name and "Add photo" (reachable from every area; changing the
 photo refreshes the canvas **immediately** and never resets other settings).
-Controls live in a **bottom sheet** sized as a fraction of the real screen
-height (peek 25% / expanded 55% — drag or tap the handle, or tap the active
-toolbar icon) above a slim **bottom toolbar** of five areas in
+Controls live in a **short full-width bottom panel** (peek ~28% / expanded
+55% of screen height — drag or tap the handle, tap the active toolbar icon,
+or close with the panel ✕ and reopen via "Show controls") with a centred
+title, underline sub-tab row per area (e.g. Effects: Combinations /
+Dynamic effects / Effect area), tile rows for choices and single compact
+slider rows — no paragraph text in panels; help is a collapsed info row at
+the panel end. An eye preview button sits bottom-centre above the panel,
+and brush/crop modes get Cancel/Done pills. The panel sits above a slim
+**bottom toolbar** of five areas in
 serial order. Everything auto-saves instantly; swipe in from **either**
 screen edge — or system back — to go back. Tap the canvas for full-screen
 preview; brush / pinch-crop / sticker-drag gestures work directly on it.
@@ -66,6 +72,15 @@ clock); the moving video still plays on the lock overlay. Live-wallpaper
 behaviour on OriginOS is phone-untested until confirmed on the device.
 
 ## Changelog
+
+- **v1.6.0** — panel density matched to Shahriar's OriginOS reference
+  videos: short full-width sheet, centred title + ✕ close, underline
+  sub-tabs per area, tile rows first (peek shows real controls, never help
+  paragraphs — help collapsed into info rows), circular setup icon row on
+  Home, tall combination cards, eye preview button, brush/crop
+  Cancel/Done pills, wave-ended refraction/brush sliders; sheet opens at
+  its first controls on every area switch. Clock digits now laid out
+  per-glyph with a fixed gap so outlines never overlap at huge sizes.
 
 - **v1.5.0** — real live wallpaper (effects + clock on the actual
   home/lock wallpaper, settings apply live, sensor-driven, pauses when

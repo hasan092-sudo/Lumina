@@ -261,7 +261,7 @@ fun GradientButton(
     icon: @Composable (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    Row(modifier.height(56.dp).clip(RoundedCornerShape(19.dp))
+    Row(modifier.height(50.dp).clip(RoundedCornerShape(19.dp))
         .background(LuminaDesign.AccentGradient)
         .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(19.dp))
         .pressScale(onClick)
@@ -269,7 +269,7 @@ fun GradientButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center) {
         if (icon != null) { icon(); Spacer(Modifier.size(10.dp)) }
-        Text(text, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text(text, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
     }
 }
 

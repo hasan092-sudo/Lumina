@@ -394,7 +394,7 @@ internal fun drawGlassScene(
         }
 
         // Clock geometry: interpolate small AOD clock -> huge glass clock.
-        val hugeWidth = w * 0.97f * settings.clockSize
+        val hugeWidth = w * 0.88f * settings.clockSize
         val smallWidth = w * 0.34f
         val targetWidth = lerp(smallWidth, hugeWidth, p)
         // Fixed designed position; clockY here is only an internal per-surface
@@ -402,9 +402,13 @@ internal fun drawGlassScene(
         // saved offsets are zeroed on load/coerce).
         val centerY = lerp(h * 0.40f, h * 0.285f, fade) + settings.clockY * h * fade
         val paint = paints.textPaint
-        paint.textSize = 100f
-        val measured = paint.measureText(timeText) * 0.84f   // condensed X squeeze
-        val textSize = 100f * targetWidth / max(1f, measured)
+        // Per-digit layout with a real inter-digit gap: glyphs can never
+        // overlap at huge sizes, whatever font the phone maps
+        // sans-serif-condensed to (v1.6 fix — outlines crossed on-device).
+        val layout = ClockLayout.layout(timeText, targetWidth) { ch ->
+            paint.textSize = 100f; paint.measureText(ch) / 100f
+        }
+        val textSize = layout.textSize
         paint.textSize = textSize
         val fm = paint.fontMetrics
         val textHeight = fm.descent - fm.ascent
@@ -415,18 +419,22 @@ internal fun drawGlassScene(
         if (fade > 0.05f) {
             paint.style = Paint.Style.FILL
             paint.color = Color.argb((90 * fade).toInt(), 0, 0, 0)
-            drawCondensedText(c, timeText, x, baseline + textSize * 0.035f, paint)
+            drawClockDigits(c, timeText, layout, x, baseline + textSize * 0.035f, paint)
         }
 
         if (fade > 0.02f) {
             // Glass body: clip to digit shapes.
             paints.path.reset()
-            paint.getTextPath(timeText, 0, timeText.length, 0f, 0f, paints.path)
-            val m = android.graphics.Matrix().apply {
-                setScale(0.84f, 1f)
-                postTranslate(x, baseline)
+            timeText.forEachIndexed { i, ch ->
+                val glyph = Path()
+                paint.getTextPath(ch.toString(), 0, 1, 0f, 0f, glyph)
+                val m = android.graphics.Matrix().apply {
+                    setScale(ClockLayout.SQUEEZE, 1f)
+                    postTranslate(x + layout.centers[i], baseline)
+                }
+                glyph.transform(m)
+                paints.path.addPath(glyph)
             }
-            paints.path.transform(m)
             val save = c.save()
             c.clipPath(paints.path)
             // Refracted frosted wallpaper inside digits (offset = lens shift).
@@ -470,7 +478,7 @@ internal fun drawGlassScene(
             }
             c.restoreToCount(save)
             // Bright edge highlight + faint lower shade.
-            paints.strokePaint.strokeWidth = max(1.2f, textSize * 0.012f)
+            paints.strokePaint.strokeWidth = max(1.2f, textSize * 0.009f)
             paints.strokePaint.color = Color.argb((235 * fade).toInt(), 255, 255, 255)
             c.drawPath(paints.path, paints.strokePaint)
             paints.strokePaint.color = Color.argb((60 * fade).toInt(), 0, 0, 0)
@@ -486,19 +494,20 @@ internal fun drawGlassScene(
                 // Big outline clock: huge hollow digits on black.
                 val bigPaint = paints.textPaint
                 val saveSize = bigPaint.textSize
-                bigPaint.textSize = 100f
-                val m2 = bigPaint.measureText(timeText) * 0.84f
-                bigPaint.textSize = 100f * (w * 0.97f * settings.clockSize) / max(1f, m2)
+                val bigLayout = ClockLayout.layout(timeText, w * 0.88f * settings.clockSize) { ch ->
+                    bigPaint.textSize = 100f; bigPaint.measureText(ch) / 100f
+                }
+                bigPaint.textSize = bigLayout.textSize
                 bigPaint.style = Paint.Style.STROKE
-                bigPaint.strokeWidth = max(1.5f, bigPaint.textSize * 0.014f)
+                bigPaint.strokeWidth = max(1.5f, bigPaint.textSize * 0.011f)
                 bigPaint.color = Color.argb(a, Color.red(aodColor), Color.green(aodColor), Color.blue(aodColor))
-                drawCondensedText(c, timeText, w / 2f, h * 0.36f, bigPaint)
+                drawClockDigits(c, timeText, bigLayout, w / 2f, h * 0.36f, bigPaint)
                 bigPaint.style = Paint.Style.FILL
                 bigPaint.textSize = saveSize
             } else {
                 paint.style = Paint.Style.FILL
                 paint.color = Color.argb(a, Color.red(aodColor), Color.green(aodColor), Color.blue(aodColor))
-                drawCondensedText(c, timeText, x, baseline, paint)
+                drawClockDigits(c, timeText, layout, x, baseline, paint)
             }
         }
 
@@ -624,12 +633,43 @@ private fun paintsShade(c: Canvas, w: Float, h: Float, alpha: Float, direction: 
     c.drawRect(0f, 0f, w, h, p)
 }
 
-private fun drawCondensedText(c: Canvas, text: String, centerX: Float, baseline: Float, paint: Paint) {
-    c.save()
-    c.translate(centerX, baseline)
-    c.scale(0.84f, 1f)
-    c.drawText(text, 0f, 0f, paint)
-    c.restore()
+/**
+ * Clock digit geometry: each glyph gets its measured advance plus a fixed
+ * gap (in em), then the whole row is squeezed and scaled to the target
+ * width. Adjacent glyph boxes are separated by construction — no overlap
+ * at any clock size or font mapping.
+ */
+object ClockLayout {
+    const val SQUEEZE = 0.84f
+    const val GAP_EM = 0.055f
+    class Layout(val textSize: Float, val centers: FloatArray, val totalWidth: Float)
+    /** [advanceEm] = glyph advance as a fraction of text size. */
+    fun layout(text: String, targetWidth: Float, advanceEm: (String) -> Float): Layout {
+        val advances = FloatArray(text.length) { advanceEm(text[it].toString()) }
+        val units = advances.sum() + GAP_EM * max(0, text.length - 1)
+        val textSize = targetWidth / max(0.01f, SQUEEZE * units)
+        val centers = FloatArray(text.length)
+        var cursor = -targetWidth / 2f
+        for (i in advances.indices) {
+            val w = SQUEEZE * advances[i] * textSize
+            centers[i] = cursor + w / 2f
+            cursor += w + SQUEEZE * GAP_EM * textSize
+        }
+        return Layout(textSize, centers, targetWidth)
+    }
+}
+
+private fun drawClockDigits(
+    c: Canvas, text: String, layout: ClockLayout.Layout,
+    centerX: Float, baseline: Float, paint: Paint,
+) {
+    text.forEachIndexed { i, ch ->
+        c.save()
+        c.translate(centerX + layout.centers[i], baseline)
+        c.scale(ClockLayout.SQUEEZE, 1f)
+        c.drawText(ch.toString(), 0f, 0f, paint)
+        c.restore()
+    }
 }
 
 internal fun drawCover(c: Canvas, bmp: Bitmap, w: Float, h: Float, zoom: Float, dx: Float, dy: Float, paint: Paint) {

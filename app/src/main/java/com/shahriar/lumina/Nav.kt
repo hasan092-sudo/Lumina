@@ -5,6 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -184,7 +187,7 @@ object ControlMap {
  * fixed dp: peek shows handle + first section, canvas/clock stay dominant.
  */
 object SheetLayout {
-    const val PEEK_FRACTION = 0.25f
+    const val PEEK_FRACTION = 0.28f
     const val EXPANDED_FRACTION = 0.55f
     fun height(screenHeight: Dp, expanded: Boolean): Dp =
         screenHeight * (if (expanded) EXPANDED_FRACTION else PEEK_FRACTION)
@@ -206,7 +209,9 @@ object PillLayout {
 
 /* ---------------- shared organised pieces ---------------- */
 
-/** Numbered section card: gradient chip header + glass body + entrance. */
+/** Section body inside a panel sub-tab: plain tight container. The sheet
+ *  title + underline sub-tab row carry the labels (video panel pattern) —
+ *  no header text, no paragraphs. */
 @Composable
 fun SectionCard(
     number: Int,
@@ -216,30 +221,70 @@ fun SectionCard(
 ) {
     Entrance(number) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(LuminaDesign.RadiusCard))
-            .background(Color.White.copy(alpha = 0.055f))
-            .border(1.dp, Color.White.copy(alpha = 0.09f),
-                RoundedCornerShape(LuminaDesign.RadiusCard))
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(32.dp).clip(CircleShape)
-                    .background(LuminaDesign.AccentGradient)
-                    .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("$number", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            }
-            Spacer(Modifier.size(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Text(description, fontSize = 12.sp, color = Muted, lineHeight = 16.sp)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
+    }
+}
+
+/** Underline text sub-tabs (Decoration panel pattern): one row, small
+ *  labels, accent underline on the selected tab, 48dp targets. */
+@Composable
+fun PanelTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(
+        androidx.compose.foundation.rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        options.forEachIndexed { i, label ->
+            val isSel = i == selected
+            Column(Modifier.height(48.dp)
+                .pressScale { onSelect(i) }
+                .semantics { contentDescription = "Panel tab $label" }
+                .padding(horizontal = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
+                Text(label, fontSize = 13.sp, maxLines = 1,
+                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSel) Color.White else Muted)
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.size(width = 26.dp, height = 2.5.dp).clip(CircleShape)
+                    .background(if (isSel) Accent2 else Color.Transparent))
             }
         }
-        content()
     }
+}
+
+/** Collapsed help: one small info row; paragraphs only on tap, at sheet end. */
+@Composable
+fun InfoRow(title: String, lines: List<String>) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .background(Color.White.copy(alpha = 0.04f))
+        .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(16.dp))
+        .padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth().height(48.dp)
+            .pressScale { open = !open }
+            .semantics { contentDescription = title },
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("ⓘ", fontSize = 15.sp, color = Accent2)
+            Spacer(Modifier.size(8.dp))
+            Text(title, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                color = Color.White, modifier = Modifier.weight(1f))
+            Text(if (open) "▾" else "▸", fontSize = 14.sp, color = Muted)
+        }
+        if (open) {
+            lines.forEach { line ->
+                Row(Modifier.padding(vertical = 3.dp)) {
+                    Box(Modifier.padding(top = 6.dp).size(5.dp).clip(CircleShape)
+                        .background(Accent2))
+                    Spacer(Modifier.size(8.dp))
+                    Text(line, fontSize = 12.sp, color = Color(0xFFD8DAEA), lineHeight = 17.sp)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
     }
 }
 
@@ -278,7 +323,7 @@ fun SegmentedRow(
                         .semantics { contentDescription = "$descriptionPrefix $label" },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(label, fontSize = 13.sp,
+                    Text(label, fontSize = 12.5.sp, maxLines = 1,
                         fontWeight = if (isSel) FontWeight.Bold else FontWeight.SemiBold,
                         color = if (isSel) Color.White else Muted)
                 }
@@ -291,7 +336,7 @@ fun SegmentedRow(
 @Composable
 fun BottomNav(current: Tab, onSelect: (Tab) -> Unit) {
     Box(Modifier.fillMaxWidth().navigationBarsPadding()
-        .padding(horizontal = 14.dp, vertical = 10.dp)) {
+        .padding(horizontal = 12.dp, vertical = 7.dp)) {
         BoxWithConstraints(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
                 .background(Brush.linearGradient(listOf(
@@ -312,7 +357,7 @@ fun BottomNav(current: Tab, onSelect: (Tab) -> Unit) {
                         with(density) { maxWidth.toPx() },
                         with(density) { segW.toPx() }).roundToInt(), 0) }
                 .semantics { contentDescription = "Nav selection pill" }
-                .width(segW).height(60.dp).clip(RoundedCornerShape(23.dp))
+                .width(segW).height(54.dp).clip(RoundedCornerShape(23.dp))
                 .background(LuminaDesign.AccentGradient)
                 .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(23.dp)))
             Row(Modifier.fillMaxWidth()) {
@@ -321,7 +366,7 @@ fun BottomNav(current: Tab, onSelect: (Tab) -> Unit) {
                     val iconScale by animateFloatAsState(if (selected) 1.14f else 1f,
                         spring(dampingRatio = 0.5f, stiffness = 460f), label = "navIcon")
                     Column(
-                        Modifier.weight(1f).height(60.dp)
+                        Modifier.weight(1f).height(54.dp)
                             .pressScale { onSelect(tab) }
                             .semantics { contentDescription = "Tab ${tab.label}" },
                         horizontalAlignment = Alignment.CenterHorizontally,

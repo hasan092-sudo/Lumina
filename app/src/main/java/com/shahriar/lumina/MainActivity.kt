@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -95,6 +96,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
 val Ink = LuminaDesign.BgMid
@@ -148,6 +150,7 @@ fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home) {
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initialTab) }
     val editor = remember { EditorState() }
     var sheetExpanded by remember { mutableStateOf(false) }
+    var sheetHidden by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val scrollStates = remember { Tab.entries.associateWith { ScrollState(0) } }
 
@@ -162,17 +165,26 @@ fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home) {
     }
     LaunchedEffect(Unit) { if (settings.enabled) runCatching { TriggerControl.start(context) } }
 
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     fun goTo(next: Tab) {
-        if (next == tab) { sheetExpanded = !sheetExpanded; return }
+        if (next == tab) {
+            if (sheetHidden) sheetHidden = false else sheetExpanded = !sheetExpanded
+            return
+        }
+        sheetHidden = false
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         history.visit(next)
         tab = next
+        // Sheet always opens at its first controls (video panel behaviour),
+        // never stranded mid-scroll on a help paragraph.
+        scope.launch { scrollStates.getValue(next).scrollTo(0) }
     }
     fun goBack() {
         val prev = history.back()
         if (prev != null) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             tab = prev
+            scope.launch { scrollStates.getValue(prev).scrollTo(0) }
         }
     }
     BackHandler(enabled = history.canGoBack) { goBack() }
@@ -232,13 +244,68 @@ fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home) {
                     }
                     AddPhotoButton(settings, { update(it) })
                 }
+                // Eye preview (video pattern): bottom-centre, above the panel.
+                if (!sheetExpanded) Box(Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = if (sheetHidden) 150.dp
+                        else SheetLayout.height(screenH, sheetExpanded) + 86.dp)
+                    .size(48.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.38f))
+                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                    .pressScale {
+                        context.startActivity(Intent(context, LockActivity::class.java)
+                            .putExtra(LockActivity.EXTRA_SIMULATION, true))
+                    }
+                    .semantics { contentDescription = "Preview — tilt your device" },
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_eye), null, tint = Color.White,
+                        modifier = Modifier.size(24.dp))
+                }
+                if (editor.brushing || editor.cropMode) {
+                    Row(Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                        .statusBarsPadding().padding(top = 64.dp, start = 14.dp, end = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Cancel", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.height(48.dp).clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .pressScale {
+                                    if (editor.brushing) {
+                                        holder.clear(); holder.save(context, settings.wallpaperId)
+                                        editor.brushing = false
+                                    } else {
+                                        update(settings.copy(wallpaperOffsetX = 0f,
+                                            wallpaperOffsetY = 0f, zoom = 1f))
+                                        editor.cropMode = false
+                                    }
+                                }
+                                .semantics { contentDescription = "Cancel editing" }
+                                .padding(horizontal = 18.dp, vertical = 14.dp))
+                        Text("Done", fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.height(48.dp).clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .pressScale { editor.brushing = false; editor.cropMode = false }
+                                .semantics { contentDescription = "Done editing" }
+                                .padding(horizontal = 18.dp, vertical = 14.dp))
+                    }
+                }
+                if (sheetHidden) {
+                    Text("Show controls", fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                            .padding(bottom = 92.dp).height(48.dp).clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(Accent, Accent2)))
+                            .pressScale { sheetHidden = false }
+                            .semantics { contentDescription = "Show controls" }
+                            .padding(horizontal = 20.dp, vertical = 14.dp))
+                }
                 // 3) Bottom sheet of controls + slim toolbar (video pattern).
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                     // v1.4.1: proportion-based — peek 25% / expanded 55% of the
                     // real screen height, so the clock is never clipped and the
                     // canvas stays dominant on tall phones.
                     val sheetH by androidx.compose.animation.core.animateDpAsState(
-                        SheetLayout.height(screenH, sheetExpanded),
+                        if (sheetHidden) 0.dp else SheetLayout.height(screenH, sheetExpanded),
                         spring(dampingRatio = 0.85f, stiffness = 300f), label = "sheet")
                     Column(
                         Modifier.fillMaxWidth().height(sheetH)
@@ -267,11 +334,33 @@ fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home) {
                             .pressScale { sheetExpanded = !sheetExpanded }
                             .semantics { contentDescription =
                                 if (sheetExpanded) "Collapse controls" else "Expand controls" }
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = 7.dp),
                             contentAlignment = Alignment.Center) {
                             Box(Modifier.size(width = 46.dp, height = 5.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.38f)))
+                        }
+                        // Panel header (video pattern): centred title, X close.
+                        Box(Modifier.fillMaxWidth().height(40.dp)
+                            .padding(horizontal = 12.dp)) {
+                            Text(when (tab) {
+                                Tab.Effects -> "Decoration"
+                                Tab.Decorate -> "Decorate"
+                                else -> tab.label
+                            }, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                color = Color.White, maxLines = 1,
+                                modifier = Modifier.align(Alignment.Center))
+                            Box(Modifier.align(Alignment.CenterEnd).size(48.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .pressScale {
+                                    if (sheetExpanded) sheetExpanded = false
+                                    else sheetHidden = true
+                                }
+                                .semantics { contentDescription = "Close panel" },
+                                contentAlignment = Alignment.Center) {
+                                Text("✕", fontSize = 15.sp, color = Color.White)
+                            }
                         }
                         AnimatedContent(
                             targetState = tab, label = "sheet",
@@ -285,9 +374,9 @@ fun LuminaApp(resumeTick: Int = 0, initialTab: Tab = Tab.Home) {
                             Column(
                                 Modifier.fillMaxSize()
                                     .verticalScroll(scrollStates.getValue(current))
-                                    .padding(horizontal = 18.dp)
-                                    .padding(top = 6.dp, bottom = 18.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    .padding(horizontal = 12.dp)
+                                    .padding(top = 2.dp, bottom = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 when (current) {
                                     Tab.Home -> HomeTab(settings, { update(it) },
@@ -383,10 +472,10 @@ fun LivePreview(settings: LuminaSettings, modifier: Modifier = Modifier, replayK
 @Composable
 internal fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth()
-        .padding(horizontal = 2.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Text(subtitle, fontSize = 12.sp, color = Muted, lineHeight = 16.sp)
+            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(subtitle, fontSize = 11.sp, color = Muted, lineHeight = 14.sp)
         }
         Switch(checked = checked, onCheckedChange = onChange,
             colors = SwitchDefaults.colors(checkedTrackColor = LuminaDesign.VioletDeep,
@@ -400,24 +489,26 @@ internal fun SettingSwitch(title: String, subtitle: String, checked: Boolean, on
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingSlider(title: String, valueLabel: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp)) {
+internal fun SettingSlider(title: String, valueLabel: String, value: Float, range: ClosedFloatingPointRange<Float>, waveEnds: Boolean = false, onChange: (Float) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 1.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
             Box(Modifier.clip(CircleShape).background(Accent.copy(alpha = 0.20f))
                 .border(1.dp, Accent.copy(alpha = 0.45f), CircleShape)
-                .padding(horizontal = 10.dp, vertical = 3.dp)) {
-                Text(valueLabel, fontSize = 13.sp, color = Color(0xFFA5F3FC),
+                .padding(horizontal = 8.dp, vertical = 2.dp)) {
+                Text(valueLabel, fontSize = 12.sp, color = Color(0xFFA5F3FC),
                     fontWeight = FontWeight.Bold)
             }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (waveEnds) Text("∿", fontSize = 15.sp, color = Muted)
         Slider(value = value, onValueChange = onChange, valueRange = range,
             colors = SliderDefaults.colors(thumbColor = Color.White,
                 activeTrackColor = LuminaDesign.VioletDeep,
                 inactiveTrackColor = Color.White.copy(alpha = 0.16f)),
             thumb = {
-                Box(Modifier.size(26.dp).clip(CircleShape).background(Color.White)
+                Box(Modifier.size(24.dp).clip(CircleShape).background(Color.White)
                     .border(3.dp, LuminaDesign.VioletDeep, CircleShape))
             },
             track = { state ->
@@ -429,8 +520,10 @@ internal fun SettingSlider(title: String, valueLabel: String, value: Float, rang
                         .background(LuminaDesign.AccentGradient))
                 }
             },
-            modifier = Modifier.height(40.dp)
+            modifier = Modifier.weight(1f).height(44.dp)
                 .semantics { contentDescription = title })
+        if (waveEnds) Text("∿", fontSize = 20.sp, color = Muted)
+        }
     }
 }
 
@@ -501,21 +594,18 @@ internal fun SetWallpaperCard(settings: LuminaSettings) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
         .background(Brush.linearGradient(listOf(Panel2, Panel)))
-        .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(24.dp))
-        .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(20.dp))
+        .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Live wallpaper", fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                Text("Live wallpaper", fontSize = 15.sp, fontWeight = FontWeight.Bold,
                     color = Color.White)
-                Text(if (isCurrent)
-                    "Lumina is your wallpaper now — effects and clock are live on it. " +
-                        "Change anything here and the wallpaper updates by itself."
-                    else "Put your photo, effect and glass clock ON your real wallpaper — " +
-                        "not just in this preview.",
-                    fontSize = 13.sp, color = Muted, lineHeight = 18.sp)
+                Text(if (isCurrent) "On your wallpaper now — changes apply by themselves."
+                    else "Photo, effect and clock ON your real wallpaper.",
+                    fontSize = 12.sp, color = Muted, lineHeight = 16.sp)
             }
             if (isCurrent) {
                 Text("Active", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White,
@@ -539,13 +629,12 @@ internal fun SetWallpaperCard(settings: LuminaSettings) {
                     }
                 }
         }
-        Text("Android asks whether to use it on the Home screen, Lock screen, or both — " +
-            "pick there. Some phones (OriginOS) may word it differently." +
-            if (settings.wallpaperSource == 2)
-                " Video shows its poster frame on the wallpaper with effects and clock; " +
-                    "the moving video plays on the lock overlay."
-            else "",
-            fontSize = 12.sp, color = Muted, lineHeight = 17.sp)
+        InfoRow("Home or lock screen?", listOf(
+            "Android asks whether to use it on the Home screen, Lock screen, or both — pick there. Some phones (OriginOS) may word it differently.",
+            "Changing any setting here updates the wallpaper live — no need to set it again.",
+        ) + if (settings.wallpaperSource == 2) listOf(
+            "Video shows its poster frame on the wallpaper with effects and clock; the moving video plays on the lock overlay.")
+            else emptyList())
     }
 }
 
@@ -568,19 +657,18 @@ internal fun HomeTab(
         context.startActivity(Intent(context, LockActivity::class.java)
             .putExtra(if (simulation) LockActivity.EXTRA_SIMULATION else LockActivity.EXTRA_PREVIEW, true))
     }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                 .background(Brush.linearGradient(listOf(Panel2, Panel)))
-                .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(24.dp))
-                .padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(20.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(if (settings.enabled) "Effect is ON" else "Effect is OFF",
-                        fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text(if (settings.enabled)
-                        "The glass clock appears when your screen turns on."
-                        else "Turn it on to see the glass clock on wake.",
-                        fontSize = 13.sp, color = Muted)
+                        fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(if (settings.enabled) "Glass clock appears on wake."
+                        else "Turn on for the glass clock on wake.",
+                        fontSize = 12.sp, color = Muted)
                 }
                 Switch(checked = settings.enabled, onCheckedChange = { on ->
                     if (on && Build.VERSION.SDK_INT >= 33 &&
@@ -597,37 +685,54 @@ internal fun HomeTab(
                 icon = { Icon(painterResource(R.drawable.ic_expand), null, tint = Color.White,
                     modifier = Modifier.size(22.dp)) }) { preview(true) }
             SetWallpaperCard(settings)
-            Text("Your setup — tap to change", fontSize = 14.sp,
+            Text("Your setup — tap to change", fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold, color = Muted)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryChip("Wallpaper", when (settings.wallpaperSource) {
-                    1 -> "Flip Cards ×${settings.flipCount}"
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                CircleSetup(R.drawable.ic_image, "Wallpaper", when (settings.wallpaperSource) {
+                    1 -> "Flip ×${settings.flipCount}"
                     2 -> "Video"
                     else -> if (settings.wallpaperId == "custom") "My photo"
                         else BUILTIN_WALLPAPERS.firstOrNull { it.id == settings.wallpaperId }?.name ?: "Built-in"
-                }) { onGoTo(Tab.Wallpaper) }
-                SummaryChip("Effect", LuminaSettings.EFFECT_NAMES[settings.dynamicEffect]) { onGoTo(Tab.Effects) }
-                SummaryChip("Filter", LuminaSettings.FILTER_NAMES[settings.filterIndex]) { onGoTo(Tab.Decorate) }
-                SummaryChip("Clock", if (settings.hour24) "24-hour" else "12-hour") { onGoTo(Tab.Clock) }
+                }, listOf(Color(0xFF2563EB), Color(0xFF22D3EE))) { onGoTo(Tab.Wallpaper) }
+                CircleSetup(R.drawable.ic_spark, "Effect",
+                    LuminaSettings.EFFECT_NAMES[settings.dynamicEffect],
+                    listOf(Color(0xFF7C3AED), Color(0xFFF472B6))) { onGoTo(Tab.Effects) }
+                CircleSetup(R.drawable.ic_sticker, "Filter",
+                    LuminaSettings.FILTER_NAMES[settings.filterIndex],
+                    listOf(Color(0xFFDB2777), Color(0xFFF59E0B))) { onGoTo(Tab.Decorate) }
+                CircleSetup(R.drawable.ic_clock, "Clock",
+                    if (settings.hour24) "24-hour" else "12-hour",
+                    listOf(Color(0xFF0F766E), Color(0xFF22D3EE))) { onGoTo(Tab.Clock) }
             }
-            Text("Swipe from either screen edge to go back. Everything saves instantly — no Apply button.",
-                fontSize = 12.sp, color = Muted, lineHeight = 17.sp)
+            InfoRow("How saving works", listOf(
+                "Everything saves instantly — no Apply button.",
+                "Swipe in from either screen edge, or use system back, to go back.",
+                "Tap the canvas for the full-screen lock preview."))
         }
     }
 }
 
+/** Circular coloured icon button + small labels (gallery pattern). */
 @Composable
-private fun SummaryChip(label: String, value: String, onClick: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(20.dp))
-        .background(Brush.linearGradient(listOf(Panel2, Panel)))
-        .border(1.dp, LuminaDesign.Hairline, RoundedCornerShape(20.dp))
-        .pressScale { onClick() }
-        .semantics { contentDescription = "Setup $label $value" }
-        .padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text(label, fontSize = 11.sp, color = Muted, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(3.dp))
-        Text(value, fontSize = 15.sp, color = Color.White, fontWeight = FontWeight.Bold)
+private fun CircleSetup(
+    iconRes: Int, label: String, value: String, colors: List<Color>, onClick: () -> Unit,
+) {
+    Column(Modifier.width(76.dp).pressScale { onClick() }
+        .semantics { contentDescription = "Setup $label $value" },
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(56.dp).clip(CircleShape)
+            .background(Brush.linearGradient(colors))
+            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(painterResource(iconRes), null, tint = Color.White,
+                modifier = Modifier.size(26.dp))
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(label, fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.SemiBold,
+            maxLines = 1)
+        Text(value, fontSize = 10.5.sp, color = Muted, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -671,8 +776,11 @@ internal fun WallpaperTab(
         else -> 3
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SectionCard(1, "Source", "Where your wallpaper comes from") {
+    var sub by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableIntStateOf(0) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PanelTabs(listOf("Source", "Choose", "Frame"), sub) { sub = it }
+        if (sub == 0) SectionCard(1, "Source", "Where your wallpaper comes from") {
                 SegmentedRow(listOf("Photo", "Flip Cards", "Video", "Built-in"),
                     sourceIndex, "Wallpaper source") { i ->
                     when (i) {
@@ -685,8 +793,7 @@ internal fun WallpaperTab(
                     }
                 }
             }
-        SetWallpaperCard(settings)
-        SectionCard(2, "Choose", when (sourceIndex) {
+        if (sub == 1) SectionCard(2, "Choose", when (sourceIndex) {
                 0 -> "Your own photo, saved inside Lumina"
                 1 -> "2–4 photos — tilt the phone to flip between them"
                 2 -> "Your own video, muted and looping"
@@ -694,15 +801,11 @@ internal fun WallpaperTab(
             }) {
                 when (sourceIndex) {
                     0 -> {
-                        Text("Use the Add photo button at the top — " +
-                            "it is on every tab, and changing the photo never resets " +
-                            "your effects or clock settings.",
-                            fontSize = 13.sp, color = Muted, lineHeight = 19.sp)
                         Text(if (settings.wallpaperId == "custom")
-                            "Using your photo (copied inside Lumina, so it stays even if the original moves)."
-                            else "No photo chosen yet — pick one and it becomes your wallpaper instantly.",
-                            fontSize = 13.sp, color = if (settings.wallpaperId == "custom") Accent2 else Muted,
-                            lineHeight = 19.sp)
+                            "Your photo is on — changing it never resets effects or clock."
+                            else "Tap Add photo at the top — it applies instantly.",
+                            fontSize = 12.sp, color = if (settings.wallpaperId == "custom") Accent2 else Muted,
+                            lineHeight = 16.sp)
                     }
                     1 -> {
                         val count = remember(flipRefresh, settings.flipCount) {
@@ -766,7 +869,7 @@ internal fun WallpaperTab(
                         Button(onClick = {
                             flipPicker.launch(PickVisualMediaRequest(
                                 ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        }, modifier = Modifier.fillMaxWidth().height(54.dp),
+                        }, modifier = Modifier.fillMaxWidth().height(48.dp),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
                             Text(if (count == 0) "Add flip photos" else "Add more photos (max 4)",
@@ -778,19 +881,15 @@ internal fun WallpaperTab(
                             "Flip transition") { update(settings.copy(flipTransition = it)) }
                     }
                     2 -> {
-                        Text("Video wallpaper plays muted and looping on the lock screen, with the " +
-                            "glass clock and tilt parallax over it. It uses more battery than a " +
-                            "photo while the screen is on. Jelly mesh effects (Wiggle) cannot " +
-                            "deform a video, so they pause in Video mode; Glint and Glowing " +
-                            "still work over it.",
-                            fontSize = 13.sp, color = Muted, lineHeight = 19.sp)
+                        Text("Muted, looping, glass clock over it. Wiggle pauses on video; Glint/Glowing still work.",
+                            fontSize = 12.sp, color = Muted, lineHeight = 16.sp)
                         if (WallpaperStore.hasVideo(context)) {
                             Text("A video is saved and ready.", fontSize = 13.sp, color = Accent2)
                         }
                         Button(onClick = {
                             videoPicker.launch(PickVisualMediaRequest(
                                 ActivityResultContracts.PickVisualMedia.VideoOnly))
-                        }, modifier = Modifier.fillMaxWidth().height(54.dp),
+                        }, modifier = Modifier.fillMaxWidth().height(48.dp),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
                             Text("Choose my video", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -799,7 +898,7 @@ internal fun WallpaperTab(
                     else -> {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(3),
-                            modifier = Modifier.fillMaxWidth().height(480.dp),
+                            modifier = Modifier.fillMaxWidth().height(392.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             userScrollEnabled = false,
@@ -836,7 +935,7 @@ internal fun WallpaperTab(
                     }
                 }
             }
-        SectionCard(3, "Frame", "Zoom, dim and crop — the clock stays centred by design") {
+        if (sub == 2) SectionCard(3, "Frame", "Zoom, dim and crop") {
                 SettingSlider("Wallpaper zoom", "%.2f×".format(settings.zoom), settings.zoom, 1f..2f) {
                     update(settings.copy(zoom = it))
                 }
@@ -848,16 +947,15 @@ internal fun WallpaperTab(
                     modifier = Modifier.fillMaxWidth()) {
                     editor.cropMode = !editor.cropMode
                 }
-                Text(if (editor.cropMode)
-                    "Pinch the canvas to crop, drag to reposition the photo."
-                    else "The clock sits fixed in its designed position — only the photo moves.",
-                    fontSize = 12.sp, color = Muted, lineHeight = 17.sp)
+                if (editor.cropMode) Text("Pinch the canvas to crop, drag to reposition.",
+                    fontSize = 11.5.sp, color = Muted)
                 OutlinedButton(onClick = {
                     update(settings.copy(wallpaperOffsetX = 0f, wallpaperOffsetY = 0f, zoom = 1f))
-                }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
+                }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(16.dp)) {
                     Text("Reset crop", color = Color.White)
                 }
             }
+        if (sub == 0) SetWallpaperCard(settings)
     }
 }
 
@@ -891,22 +989,25 @@ internal fun ClockTab(
             },
         )
     }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SectionCard(1, "Clock", "Size, format and date") {
+    var sub by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableIntStateOf(0) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PanelTabs(listOf("Clock", "Glass", "Animation", "Permissions"), sub) { sub = it }
+        if (sub == 0) SectionCard(1, "Clock", "Size, format and date") {
                 SettingSlider("Clock size", "${(settings.clockSize * 100).toInt()}%",
                     settings.clockSize, 0.7f..1.12f) { update(settings.copy(clockSize = it)) }
-                Text("Time format", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                SegmentedRow(listOf("24-hour · 0216", "12-hour · 0216 AM"),
+                SegmentedRow(listOf("24-hour", "12-hour"),
                     if (settings.hour24) 0 else 1, "Time format") {
                     update(settings.copy(hour24 = it == 0))
                 }
                 SettingSwitch("Show date", "Date above the glass clock", settings.showDate) {
                     update(settings.copy(showDate = it))
                 }
-                Text("The clock sits fixed and centred in its designed position.",
-                    fontSize = 12.sp, color = Muted)
+                InfoRow("About the clock", listOf(
+                    "The clock sits fixed and centred in its designed position — only the photo moves.",
+                    "Digits are spaced per-glyph, so they never overlap at any size."))
             }
-        SectionCard(2, "Glass", "How the liquid-glass digits look") {
+        if (sub == 1) SectionCard(2, "Glass", "Liquid-glass digits") {
                 SettingSlider("Glass opacity", "${(settings.glassOpacity * 100).toInt()}%",
                     settings.glassOpacity, 0.1f..0.9f) { update(settings.copy(glassOpacity = it)) }
                 SettingSlider("Glass brightness", "${(settings.glassBrightness * 100).toInt()}%",
@@ -914,11 +1015,12 @@ internal fun ClockTab(
                 SettingSlider("Frosted blur", "${(settings.blur * 100).toInt()}%",
                     settings.blur, 0f..1f) { update(settings.copy(blur = it)) }
                 SettingSlider("Refraction", "${(settings.refraction * 100).toInt()}%",
-                    settings.refraction, 0f..1f) { update(settings.copy(refraction = it)) }
+                    settings.refraction, 0f..1f, waveEnds = true) {
+                    update(settings.copy(refraction = it)) }
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel2)
-                    .padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    .padding(horizontal = 12.dp, vertical = 10.dp)) {
                     Text("Glass tint — ${LuminaSettings.TINT_NAMES[settings.tintIndex]}",
-                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                        fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         LuminaSettings.TINTS.forEachIndexed { index, argb ->
@@ -937,14 +1039,14 @@ internal fun ClockTab(
                     }
                 }
             }
-        SectionCard(3, "Animation", "Motion, AOD intro and tilt") {
+        if (sub == 2) SectionCard(3, "Animation", "Motion and tilt") {
                 SettingSlider("Animation speed", "%.1f×".format(settings.animSpeed),
                     settings.animSpeed, 0.6f..1.6f) { update(settings.copy(animSpeed = it)) }
                 SettingSwitch("AOD intro",
                     "Black screen, small clock, then the spring expansion", settings.aodIntro) {
                     update(settings.copy(aodIntro = it))
                 }
-                Text("AOD style", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("AOD style", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                 SegmentedRow(LuminaSettings.AOD_NAMES, settings.aodStyle, "AOD style") {
                     update(settings.copy(aodStyle = it))
                 }
@@ -958,12 +1060,12 @@ internal fun ClockTab(
                 SettingSlider("Tilt sensitivity", "%.1f×".format(settings.tiltSensitivity),
                     settings.tiltSensitivity, 0.3f..2f) { update(settings.copy(tiltSensitivity = it)) }
             }
-        SectionCard(4, "Permissions & how it works", "Real status, real buttons — nothing hidden") {
+        if (sub == 3) SectionCard(4, "Permissions", "Real status, real buttons") {
                 PermissionsContent(resumeTick)
             }
-            OutlinedButton(onClick = { confirmReset = true },
-                modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
-                Text("Reset all settings", color = Color(0xFFFDA4AF), fontSize = 15.sp)
+            if (sub == 3) OutlinedButton(onClick = { confirmReset = true },
+                modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(16.dp)) {
+                Text("Reset all settings", color = Color(0xFFFDA4AF), fontSize = 14.sp)
             }
     }
 }
@@ -991,10 +1093,10 @@ internal fun PermissionsContent(resumeTick: Int) {
             ?.isIgnoringBatteryOptimizations(context.packageName) ?: false
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PermissionRow(
             title = "Notifications",
-            body = "Needed so Android lets Lumina show the clock the moment the screen turns on.",
+            body = "Lets Lumina show the clock the moment the screen turns on.",
             granted = notifGranted,
         ) {
             if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -1003,7 +1105,7 @@ internal fun PermissionsContent(resumeTick: Int) {
         PermissionRow(
             title = "Full-screen clock",
             body = if (Build.VERSION.SDK_INT >= 34)
-                "Android 14+ asks separately before an app may appear full-screen over the lock screen."
+                "Android 14+ asks before an app may appear over the lock screen."
                 else "Allowed automatically on this Android version.",
             granted = fsiGranted,
         ) {
@@ -1016,7 +1118,7 @@ internal fun PermissionsContent(resumeTick: Int) {
         }
         PermissionRow(
             title = "Battery — unrestricted",
-            body = "Stops the phone from putting Lumina to sleep, so the clock still appears after hours idle.",
+            body = "Stops the phone sleeping Lumina, so the clock still appears.",
             granted = batteryFree,
         ) {
             runCatching {
@@ -1024,52 +1126,43 @@ internal fun PermissionsContent(resumeTick: Int) {
                     Uri.parse("package:${context.packageName}")))
             }.onFailure { openAppSettings(context) }
         }
-        OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth().height(52.dp),
+        OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth().height(48.dp),
             shape = RoundedCornerShape(16.dp)) {
-            Text("Refresh status", color = Color.White, fontSize = 15.sp)
+            Text("Refresh status", color = Color.White, fontSize = 14.sp)
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel2).padding(18.dp)) {
-            Text("How it works — honestly", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Spacer(Modifier.height(10.dp))
-            listOf(
-                "Lumina cannot replace your phone's PIN, pattern or fingerprint lock, and no normal app can. Your real lock stays exactly as it is, underneath.",
-                "When the screen turns on, Lumina appears over the lock screen: a short black AOD-style intro, then the clock springs into huge liquid-glass digits over your wallpaper.",
-                "Swipe up (or tap the fingerprint ring) and Lumina steps aside — your phone's own unlock prompt appears. Your fingerprint also still works as usual.",
-                "The black intro is an AOD-style animation, not true always-on display: it does not keep the screen lit while the phone sleeps, so it costs almost no battery.",
-                "Some phone brands (Xiaomi, vivo, OPPO…) may need \"autostart\" / \"allow background\" enabled for Lumina in system settings if the clock ever stops appearing.",
-                "Your photo wallpaper is copied into Lumina's private storage. Nothing is uploaded anywhere; Lumina has no internet permission.",
-            ).forEach { line ->
-                Row(Modifier.padding(vertical = 5.dp)) {
-                    Box(Modifier.padding(top = 7.dp).size(6.dp).clip(CircleShape).background(Accent2))
-                    Spacer(Modifier.size(10.dp))
-                    Text(line, fontSize = 14.sp, color = Color(0xFFD8DAEA), lineHeight = 20.sp)
-                }
-            }
-        }
+        InfoRow("How it works — honestly", listOf(
+            "Lumina cannot replace your phone's PIN, pattern or fingerprint lock, and no normal app can. Your real lock stays exactly as it is, underneath.",
+            "When the screen turns on, Lumina appears over the lock screen: a short black AOD-style intro, then the clock springs into huge liquid-glass digits over your wallpaper.",
+            "Swipe up (or tap the fingerprint ring) and Lumina steps aside — your phone's own unlock prompt appears. Your fingerprint also still works as usual.",
+            "The black intro is an AOD-style animation, not true always-on display: it does not keep the screen lit while the phone sleeps, so it costs almost no battery.",
+            "Some phone brands (Xiaomi, vivo, OPPO…) may need \"autostart\" / \"allow background\" enabled for Lumina in system settings if the clock ever stops appearing.",
+            "Your photo wallpaper is copied into Lumina's private storage. Nothing is uploaded anywhere; Lumina has no internet permission.",
+        ))
     }
 }
 
 @Composable
 private fun PermissionRow(title: String, body: String, granted: Boolean, onRequest: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel2).padding(18.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel2)
+        .padding(horizontal = 12.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
                 modifier = Modifier.weight(1f))
             Box(Modifier.clip(CircleShape)
                 .background(if (granted) Color(0xFF14532D) else Color(0xFF5B21B6))
-                .padding(horizontal = 12.dp, vertical = 6.dp)) {
+                .padding(horizontal = 10.dp, vertical = 4.dp)) {
                 Text(if (granted) "Allowed" else "Not yet", fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold, color = Color.White)
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(body, fontSize = 13.sp, color = Muted, lineHeight = 19.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(body, fontSize = 12.sp, color = Muted, lineHeight = 16.sp)
         if (!granted) {
-            Spacer(Modifier.height(14.dp))
-            Button(onClick = onRequest, modifier = Modifier.fillMaxWidth().height(52.dp),
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = onRequest, modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                Text("Allow", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("Allow", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
