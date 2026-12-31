@@ -28,7 +28,7 @@ class WallpaperTest {
     @Test fun frameDelayPausesWhenHidden() {
         val animated = LuminaSettings(dynamicEffect = 4)
         assertEquals(-1L, LiveWallpaperLogic.frameDelayMs(animated, visible = false))
-        assertEquals(33L, LiveWallpaperLogic.frameDelayMs(animated, visible = true))
+        assertEquals(0L, LiveWallpaperLogic.frameDelayMs(animated, visible = true)) // vsync-paced
         val still = LuminaSettings(dynamicEffect = 0, tiltEnabled = false)
         assertEquals(1000L, LiveWallpaperLogic.frameDelayMs(still, visible = true))
     }

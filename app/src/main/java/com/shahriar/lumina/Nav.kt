@@ -187,7 +187,7 @@ object ControlMap {
  * fixed dp: peek shows handle + first section, canvas/clock stay dominant.
  */
 object SheetLayout {
-    const val PEEK_FRACTION = 0.28f
+    const val PEEK_FRACTION = 0.42f // v2.2: title+tabs+tiles+slider fit fully, nothing clipped
     const val EXPANDED_FRACTION = 0.55f
     fun height(screenHeight: Dp, expanded: Boolean): Dp =
         screenHeight * (if (expanded) EXPANDED_FRACTION else PEEK_FRACTION)
@@ -245,12 +245,22 @@ fun PanelTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
                 .padding(horizontal = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
+                val tabColor by androidx.compose.animation.animateColorAsState(
+                    if (isSel) Color.White else Muted,
+                    androidx.compose.animation.core.spring(stiffness = 420f), label = "tabColor")
                 Text(label, fontSize = 13.sp, maxLines = 1,
                     fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSel) Color.White else Muted)
+                    color = tabColor)
                 Spacer(Modifier.height(4.dp))
-                Box(Modifier.size(width = 26.dp, height = 2.5.dp).clip(CircleShape)
-                    .background(if (isSel) Accent2 else Color.Transparent))
+                val lineW by androidx.compose.animation.core.animateDpAsState(
+                    if (isSel) 26.dp else 6.dp,
+                    androidx.compose.animation.core.spring(
+                        dampingRatio = 0.72f, stiffness = 420f), label = "tabLine")
+                val lineA by androidx.compose.animation.core.animateFloatAsState(
+                    if (isSel) 1f else 0f,
+                    androidx.compose.animation.core.spring(stiffness = 420f), label = "tabLineA")
+                Box(Modifier.size(width = lineW, height = 2.5.dp).clip(CircleShape)
+                    .background(Accent2.copy(alpha = lineA)))
             }
         }
     }

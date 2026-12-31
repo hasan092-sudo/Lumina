@@ -5,22 +5,30 @@ OriginOS-style AOD-to-lock-screen liquid-glass clock and wallpaper effects,
 plus the Samsung One UI lock-screen feature set, to any phone. All effects
 are original code; no copied assets or branding. No internet permission.
 
-## Layout (v2.1.0) — reference-video arrangement, clean wallpaper
+## Layout (v2.2.0) — dark reference-video arrangement, clean wallpaper, smooth animation
 
 **Wallpaper = clean picture + effect by default.** No clock, date, widgets,
 Now Bar or shortcuts are drawn on the live wallpaper, and the phone's own
 lock clock runs — Lumina clock/chrome is opt-in only (Home page toggles
 add clock/widgets/shortcuts/Now Bar to the wallpaper later if wanted;
-Clock panel toggle adds the Lumina lock clock). Editor is full-bleed
-(no inset card), gallery is light, panels are short (~1/4 screen, one
-tile row, drag up to expand). Side-by-side comparisons against the
-reference video are in `screenshots/compare-*.jpg` (remaining deliberate
-differences: full-bleed instead of the video's inset card, light gallery,
-and no clock by default — all per Shahriar's explicit corrections).
+Clock panel toggle adds the Lumina lock clock). Per Shahriar's latest
+reference video his OriginOS is dark: gallery is BLACK with white text and
+a floating "More themes" pill, editor is an INSET rounded phone card on
+black with neighbouring cards peeking, "+ Add kit" dashed box, eye preview
+and "Pinch to crop"; panels are short, translucent, rounded, sliding over
+the card bottom. Clock drag stays removed, photo fit-whole, brush never
+exits. Side-by-side comparisons: `screenshots/compare-*.jpg`.
+
+**Animation smoothness (v2.2):** effect phase publishes every frame (was
+30 fps-gated), live wallpaper is Choreographer/vsync-paced (was a drifting
+33 ms timer) with battery/music/sticker data cached per second, editor
+tilt/flip state is read in the draw phase only (no whole-editor
+recomposition per frame), panel height springs, tab content slides with
+spring, tab underline glides, blur recomputes in 0.05 steps while dragging.
 
 **More themes gallery** (home): circular category icons (Albums, Wiggle,
 Flip cards, Glint, Origin sticker, Colorful, Film filter, Pet pals, Clock,
-Widgets) and section rows of tall theme cards (Glass clock, Glowing
+Widgets) and section rows of tall theme cards (OriginOS, Glowing
 flowers, Wiggle, Dynamic lock screen, Photo ambient, Generative wallpaper,
 Combinations). Card/category tap opens the **editor**: Cancel · ‹ Lock
 screen / Home screen / AOD › · Apply, eye preview, and bottom circular

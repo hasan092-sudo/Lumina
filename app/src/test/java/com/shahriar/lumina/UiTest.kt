@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -454,11 +455,11 @@ class UiTest {
         composeRule.setContent { LuminaTheme { LuminaShell() } }
         composeRule.mainClock.advanceTimeBy(6000)
         composeRule.onRoot().captureRoboImage(File(shotDir, "gallery.png"))
-        composeRule.onNodeWithText("More themes").assertExists()
+        composeRule.onAllNodesWithText("More themes").fetchSemanticsNodes().let { assertTrue(it.size >= 2) } // title + floating pill (video)
         listOf("Albums", "Wiggle", "Flip cards", "Glint", "Origin sticker",
             "Colorful", "Film filter").forEach {
             composeRule.onNodeWithContentDescription("Category $it").assertExists() }
-        composeRule.onNodeWithText("Glass clock").assertExists()
+        composeRule.onNodeWithText("OriginOS").assertExists()
         composeRule.onRoot().captureRoboImage(File(shotDir, "gallery.png"))
         composeRule.onNodeWithContentDescription("Category Wiggle").performClick()
         composeRule.mainClock.advanceTimeBy(3000)
@@ -475,7 +476,7 @@ class UiTest {
         // Cancel discards back to gallery.
         composeRule.onNodeWithContentDescription("Cancel editing").performClick()
         composeRule.mainClock.advanceTimeBy(2000)
-        composeRule.onNodeWithText("More themes").assertIsDisplayed()
+        composeRule.onAllNodesWithText("More themes")[0].assertIsDisplayed()
     }
 
     @Test fun editorPagesAndPanelsScreenshot() {

@@ -13,6 +13,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -210,20 +211,21 @@ private fun Gallery(settings: LuminaSettings, update: (LuminaSettings) -> Unit,
         Category("Widgets", R.drawable.ic_tune, listOf(Color(0xFF6D28D9), Color(0xFFA78BFA))) {
             ({ s: LuminaSettings -> s }) to EditorPanel.Widgets },
     )
-    Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding()
-        .verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()
+        .verticalScroll(rememberScrollState()).padding(bottom = 76.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("‹", fontSize = 26.sp, color = Color.Black,
+            Text("‹", fontSize = 26.sp, color = Color.White,
                 modifier = Modifier.size(48.dp).semantics { contentDescription = "Back" }
                     .padding(start = 8.dp, top = 6.dp))
-            Text("More themes", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.Black,
+            Text("More themes", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White,
                 modifier = Modifier.weight(1f))
             // Effect on/off lives here (no extra tab in the video arrangement).
             Text(if (settings.enabled) "ON" else "OFF", fontSize = 12.sp,
-                fontWeight = FontWeight.Bold, color = if (settings.enabled) Color.White else Color.Black,
+                fontWeight = FontWeight.Bold, color = Color.White,
                 modifier = Modifier.clip(CircleShape)
-                    .background(if (settings.enabled) Color(0xFF15803D) else Color(0xFFE5E7EB))
+                    .background(if (settings.enabled) Color(0xFF15803D) else Color(0xFF2A2A36))
                     .pressScale { onApplyDirect(settings.copy(enabled = !settings.enabled)) }
                     .semantics { contentDescription = "Effect on off" }
                     .padding(horizontal = 14.dp, vertical = 9.dp))
@@ -247,13 +249,13 @@ private fun Gallery(settings: LuminaSettings, update: (LuminaSettings) -> Unit,
                             modifier = Modifier.size(26.dp))
                     }
                     Spacer(Modifier.height(5.dp))
-                    Text(cat.label, fontSize = 10.5.sp, color = Color(0xFF374151),
+                    Text(cat.label, fontSize = 10.5.sp, color = Color(0xFFD1D5DB),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
         // Sections (video): title + small description + tall card row.
-        GallerySection("Glass clock", "Liquid-glass digits over your photo",
+        GallerySection("OriginOS", "Liquid-glass digits over your photo",
             BUILTIN_WALLPAPERS.take(4).map { it.id to it.name }) { id ->
             onOpen({ it.copy(wallpaperId = id, wallpaperSource = 0, clockStyle = 0) }, null) }
         GallerySection("Glowing flowers", "Breathing light and shadow, floral art",
@@ -282,15 +284,24 @@ private fun Gallery(settings: LuminaSettings, update: (LuminaSettings) -> Unit,
             val preset = Presets.ALL.first { it.name == name }
             onOpen({ preset.apply(it) }, EditorPanel.Combinations) }
     }
+    // Floating "More themes" pill at bottom (video).
+    Text("More themes", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+            .padding(bottom = 18.dp).clip(CircleShape)
+            .background(Color(0xE62A2A36))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+            .semantics { contentDescription = "More themes pill" }
+            .padding(horizontal = 26.dp, vertical = 12.dp))
+    }
 }
 
 @Composable
 private fun GallerySection(title: String, desc: String, cards: List<Pair<String, String>>,
                            onCard: (String) -> Unit) {
     val context = LocalContext.current
-    Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black,
+    Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White,
         modifier = Modifier.padding(start = 16.dp, top = 22.dp))
-    Text(desc, fontSize = 11.5.sp, color = Color(0xFF6B7280),
+    Text(desc, fontSize = 11.5.sp, color = Color(0xFF9CA3AF),
         modifier = Modifier.padding(start = 16.dp, top = 2.dp, end = 16.dp))
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
         .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -346,7 +357,20 @@ private fun EditorScreen(
         // Wallpaper canvas: FULL-BLEED photo filling the whole screen
         // behind Cancel/Lock screen/Apply and the bottom buttons (v2.1
         // phone-recording fix — no inset card, no black bars).
+        // Neighbouring page cards peeking at the edges (video).
+        Box(Modifier.align(Alignment.CenterStart).padding(top = 60.dp)
+            .size(width = 26.dp, height = screenH * 0.60f)
+            .clip(RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF3B2F4A), Color(0xFF14141F)))))
+        Box(Modifier.align(Alignment.CenterEnd).padding(top = 60.dp)
+            .size(width = 26.dp, height = screenH * 0.60f)
+            .clip(RoundedCornerShape(topStart = 30.dp, bottomStart = 30.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF3B2F4A), Color(0xFF14141F)))))
+        // INSET rounded phone card centred on black (his OriginOS video;
+        // v2.2 primary reference overrides the earlier full-bleed order).
         Box(Modifier.fillMaxSize()
+            .padding(start = 34.dp, end = 34.dp, top = 104.dp, bottom = 116.dp)
+            .clip(RoundedCornerShape(34.dp))
             // Gesture audit (phone bug: brushing exited the screen): while
             // brush/crop/sticker-drag is active, tap zones + page swipe are
             // NOT attached at all — strokes anywhere incl. edges only paint,
@@ -420,14 +444,23 @@ private fun EditorScreen(
             }
             if (page == 1) HomeIconsOverlay()
             if (page == 0 && !cleanPreview && panel == null) {
-                Text("+ Add widgets", fontSize = 12.5.sp, color = Color.White,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                        .padding(top = screenH * 0.40f).clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.35f))
-                        .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
-                        .pressScale { onPanel(EditorPanel.Widgets) }
-                        .semantics { contentDescription = "Add widgets" }
-                        .padding(horizontal = 16.dp, vertical = 8.dp))
+                // Clock selection frame (video) — visual only, clock drag
+                // stays removed per his explicit order.
+                Box(Modifier.align(Alignment.TopCenter).padding(top = 64.dp)
+                    .fillMaxWidth(0.88f).height(196.dp)
+                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(18.dp)))
+                // "+ Add kit" dashed box under the clock (video).
+                Box(Modifier.align(Alignment.TopCenter).padding(top = 272.dp)
+                    .fillMaxWidth(0.88f).height(54.dp).clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .pressScale { onPanel(EditorPanel.Widgets) }
+                    .semantics { contentDescription = "Add widgets" },
+                    contentAlignment = Alignment.Center) {
+                    Text("+ Add kit", fontSize = 13.sp, color = Color.White)
+                }
+                Text("Pinch to crop", fontSize = 11.sp, color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
             }
         }
 
@@ -507,7 +540,7 @@ private fun EditorScreen(
             }
             // Eye preview bottom-centre (video).
             if (panel == null && !brushScreen) Box(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 122.dp)
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 152.dp)
                     .size(48.dp).clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.38f))
                     .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
@@ -554,13 +587,20 @@ private fun EditorScreen(
             AnimatedVisibility(panel != null,
                 enter = slideInVertically(spring(dampingRatio = 0.88f, stiffness = 320f)) { it } + fadeIn(),
                 exit = slideOutVertically(spring(dampingRatio = 0.9f, stiffness = 340f)) { it } + fadeOut(),
-                modifier = Modifier.align(Alignment.BottomCenter)) {
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 10.dp, vertical = 10.dp)) {
                 val current = panel ?: EditorPanel.Decoration
-                Column(Modifier.fillMaxWidth()
-                    .height(screenH * if (panelExpanded) SheetLayout.EXPANDED_FRACTION else SheetLayout.PEEK_FRACTION)
-                    .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                // v2.2: height springs between peek/expanded (was an instant
+                // jump); peek is tall enough that title+tabs+tiles+slider
+                // all fit fully — nothing half-cut at the bottom edge.
+                val panelH by animateDpAsState(
+                    screenH * if (panelExpanded) SheetLayout.EXPANDED_FRACTION
+                        else SheetLayout.PEEK_FRACTION,
+                    spring(dampingRatio = 0.88f, stiffness = 320f), label = "panelH")
+                Column(Modifier.fillMaxWidth().height(panelH)
+                    .clip(RoundedCornerShape(26.dp))
                     .background(Brush.verticalGradient(listOf(
-                        Color(0xF21C1C2A), Color(0xF20E0E18))))
+                        Color(0xD92A2A38), Color(0xD9161622))))
                     .semantics { contentDescription = "Panel ${current.name}" }) {
                     Box(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 12.dp)
                         .pointerInput(current, panelExpanded) {
@@ -603,6 +643,7 @@ private fun EditorScreen(
                     Column(Modifier.fillMaxSize()
                         .then(if (panelExpanded) Modifier.verticalScroll(scroll) else Modifier)
                         .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                        .navigationBarsPadding()
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         when (current) {
@@ -621,7 +662,7 @@ private fun EditorScreen(
                             EditorPanel.Aod -> AodPanel(settings, update)
                             EditorPanel.Decorate -> DecorateTab(settings, update, scroll, editor = editor)
                         }
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(10.dp))
                     }
                 }
             }

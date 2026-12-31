@@ -334,6 +334,11 @@ fun GlassClock(
     charging: Boolean = false,
     hour: Int = 12,
     info: SceneInfo = SceneInfo(),
+    // v2.2: when given, tilt/flip state is read inside the DRAW phase only,
+    // so per-frame sensor updates redraw the canvas without recomposing
+    // the whole editor (the main preview jank source).
+    tiltSnapshot: TiltSnapshot? = null,
+    flipState: FlipState? = null,
 ) {
     val paints = remember { GlassPaints() }
     val mesh = remember { WiggleMesh() }
@@ -342,10 +347,14 @@ fun GlassClock(
     }
     val stickers = remember(settings.stickerData) { StickerLogic.decode(settings.stickerData) }
     ComposeCanvas(modifier) {
+        val ts = tiltSnapshot; val fs = flipState
         drawGlassScene(drawContext.canvas.nativeCanvas, size.width, size.height,
             paints, mesh, weights, stickers, settings, wallpaper, blurred,
-            timeText, dateText, amPm, progress, sweep, tiltX, tiltY, impulse,
-            phase, mask, wiggleX, wiggleY, flipNext, flipProgress, flipDirection,
+            timeText, dateText, amPm, progress, sweep,
+            ts?.tiltX ?: tiltX, ts?.tiltY ?: tiltY, ts?.impulse ?: impulse,
+            ts?.phase ?: phase, mask, ts?.wiggleX ?: wiggleX, ts?.wiggleY ?: wiggleY,
+            fs?.next ?: flipNext, fs?.progress ?: flipProgress,
+            fs?.direction ?: flipDirection,
             videoMode, charging, hour, info)
     }
 }

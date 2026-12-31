@@ -121,12 +121,12 @@ class NavTest {
 
     @Test fun sheetHeightsAreScreenProportions() {
         // Tall phone 914dp: peek 25%, expanded 55% — clock never clipped.
-        assertEquals(255.92f, SheetLayout.height(914.dp, false).value, 0.01f)
+        assertEquals(383.88f, SheetLayout.height(914.dp, false).value, 0.01f)
         assertEquals(502.7f, SheetLayout.height(914.dp, true).value, 0.01f)
-        assertTrue(SheetLayout.PEEK_FRACTION in 0.25f..0.31f)
+        assertTrue(SheetLayout.PEEK_FRACTION in 0.40f..0.44f)
         assertTrue(SheetLayout.EXPANDED_FRACTION in 0.50f..0.60f)
         // Canvas above peek sheet + ~10% nav stays dominant.
-        assertTrue(SheetLayout.canvasVisibleFraction(0.10f) >= 0.60f)
+        assertTrue(SheetLayout.canvasVisibleFraction(0.10f) >= 0.48f)
     }
 
     @Test fun pillGeometryStaysInsideBar() {

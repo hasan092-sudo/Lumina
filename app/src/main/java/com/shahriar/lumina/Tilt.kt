@@ -78,15 +78,14 @@ fun rememberTilt(
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         }
         if (sm != null && accel != null) {
-            sm.registerListener(listener, accel, SensorManager.SENSOR_DELAY_GAME)
-            if (gyro != null) sm.registerListener(listener, gyro, SensorManager.SENSOR_DELAY_GAME)
+            sm.registerListener(listener, accel, 8000) // ~125 Hz: smooth tilt, still battery-sane
+            if (gyro != null) sm.registerListener(listener, gyro, 8000)
         }
         onDispose { sm?.unregisterListener(listener) }
     }
 
     LaunchedEffect(enabled, animateEffect) {
         var last = 0L
-        var phaseAccum = 0f
         while (true) {
             // Nothing moving and no sensors: poll slowly so a "Test wiggle"
             // impulse or touch pull still animates, without burning frames.
@@ -109,13 +108,9 @@ fun rememberTilt(
                     val bendX = if (enabled) math.tiltX * 0.16f * snapshot.sensitivity else 0f
                     val bendY = if (enabled) -math.tiltY * 0.10f * snapshot.sensitivity else 0f
                     snapshot.wiggle.step(dt, snapshot.bounciness, bendX, bendY)
-                    if (animateEffect) {
-                        phaseAccum += dt
-                        if (phaseAccum >= 0.033f) {
-                            snapshot.phase += phaseAccum
-                            phaseAccum = 0f
-                        }
-                    }
+                    // v2.2: publish phase EVERY frame (was gated to 33 ms =
+                    // 30 fps effect motion while the panel slid at 60+).
+                    if (animateEffect) snapshot.phase += dt
                 }
                 last = frame
                 if (kotlin.math.abs(snapshot.tiltX - math.tiltX) > 0.0015f) snapshot.tiltX = math.tiltX

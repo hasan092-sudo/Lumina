@@ -23,10 +23,11 @@ object LiveWallpaperLogic {
         s.dynamicEffect in intArrayOf(1, 2, 3, 5, 6) || s.petEnabled ||
             s.wallpaperSource == 1 || s.tiltEnabled
 
-    /** Frame interval: ~30 fps animated (battery-sensible), else 1 s tick. */
+    /** Frame interval: 0 = vsync-paced (Choreographer, display refresh
+     *  60/90/120 Hz — v2.2, was a drifting 33 ms timer ≈30 fps), else 1 s. */
     fun frameDelayMs(s: LuminaSettings, visible: Boolean): Long = when {
         !visible -> -1L                       // paused: no frames at all
-        needsAnimation(s) -> 33L
+        needsAnimation(s) -> 0L
         else -> 1000L
     }
 
@@ -96,13 +97,36 @@ class LuminaWallpaperService : WallpaperService() {
         private var lastFrameNs = 0L
         private var sensorsOn = false
 
-        private val frame = object : Runnable {
-            override fun run() {
+        private val choreographer = android.view.Choreographer.getInstance()
+        private var framePosted = false
+        private val frame = object : Runnable,
+            android.view.Choreographer.FrameCallback {
+            override fun run() = doFrame(0L)
+            override fun doFrame(frameTimeNanos: Long) {
+                framePosted = false
+                if (!visible) return
                 draw()
-                val delay = LiveWallpaperLogic.frameDelayMs(settings, visible)
-                if (delay > 0) handler.postDelayed(this, delay)
+                schedule()
             }
         }
+        private fun schedule() {
+            if (framePosted || !visible) return
+            val delay = LiveWallpaperLogic.frameDelayMs(settings, visible)
+            framePosted = true
+            if (delay <= 0L) choreographer.postFrameCallback(frame)
+            else handler.postDelayed(frame, delay)
+        }
+        private fun unschedule() {
+            handler.removeCallbacks(frame)
+            choreographer.removeFrameCallback(frame)
+            framePosted = false
+        }
+        // Cached per-second data (was: battery+music queries + sticker
+        // decode on EVERY frame — main-thread jank on the wallpaper).
+        private var cachedInfo: SceneInfo? = null
+        private var cachedInfoAtMs = 0L
+        private var cachedStickers: List<Sticker> = emptyList()
+        private var cachedStickerData: String? = null
 
         override fun onCreate(holder: SurfaceHolder) {
             super.onCreate(holder)
@@ -111,7 +135,7 @@ class LuminaWallpaperService : WallpaperService() {
         }
 
         override fun onDestroy() {
-            handler.removeCallbacks(frame)
+            unschedule()
             prefs.unregisterOnSharedPreferenceChangeListener(this)
             setSensors(false)
             super.onDestroy()
@@ -126,7 +150,7 @@ class LuminaWallpaperService : WallpaperService() {
 
         override fun onVisibilityChanged(isVisible: Boolean) {
             visible = isVisible
-            handler.removeCallbacks(frame)
+            unschedule()
             setSensors(isVisible && settings.tiltEnabled)
             if (isVisible) {
                 settings = store.load()
@@ -134,7 +158,7 @@ class LuminaWallpaperService : WallpaperService() {
                     flipIndex = (flipIndex + 1) % flipBitmaps.size
                 if (LiveWallpaperLogic.mediaKey(settings) != loadedMediaKey) reloadMedia()
                 lastFrameNs = 0L
-                handler.post(frame)
+                schedule()
             }
         }
 
@@ -145,7 +169,7 @@ class LuminaWallpaperService : WallpaperService() {
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             visible = false
-            handler.removeCallbacks(frame)
+            unschedule()
             setSensors(false)
         }
 
@@ -180,10 +204,10 @@ class LuminaWallpaperService : WallpaperService() {
             val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
             if (on) {
                 sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
-                    sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+                    sm.registerListener(this, it, 8000)
                 }
                 sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let {
-                    sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+                    sm.registerListener(this, it, 8000)
                 }
             } else sm.unregisterListener(this)
             sensorsOn = on
@@ -271,7 +295,9 @@ class LuminaWallpaperService : WallpaperService() {
                 drawGlassScene(
                     canvas, surfaceW.toFloat(), surfaceH.toFloat(),
                     paints, mesh, weights,
-                    StickerLogic.decode(settings.stickerData),
+                    if (cachedStickerData == settings.stickerData) cachedStickers
+                    else StickerLogic.decode(settings.stickerData).also {
+                        cachedStickers = it; cachedStickerData = settings.stickerData },
                     sceneSettings, wp, blur,
                     ClockFormat.time(now, settings.hour24),
                     if (settings.showDate) ClockFormat.date(now, long = true) else null,
@@ -286,7 +312,10 @@ class LuminaWallpaperService : WallpaperService() {
                     videoMode = false,
                     charging = RealData.battery(this@LuminaWallpaperService).second,
                     hour = now.hour,
-                    info = RealData.sceneInfo(this@LuminaWallpaperService, settings).copy(
+                    info = (cachedInfo?.takeIf {
+                        System.currentTimeMillis() - cachedInfoAtMs < 1000L }
+                        ?: RealData.sceneInfo(this@LuminaWallpaperService, settings).also {
+                            cachedInfo = it; cachedInfoAtMs = System.currentTimeMillis() }).copy(
                         // v2.1: wallpaper = clean picture+effect by default;
                         // clock/widgets/Now Bar/shortcuts only if he added them.
                         showClock = settings.wallpaperClock,

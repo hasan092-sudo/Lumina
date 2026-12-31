@@ -9,6 +9,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.widget.Toast
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -158,7 +159,9 @@ fun CanvasPreview(
         while (true) { now = LocalDateTime.now(); delay(ClockFormat.msToNextMinute(now)) }
     }
     val wallpaper = remember(settings.wallpaperId, settings.mediaRev) { WallpaperStore.bitmap(context, settings) }
-    val blurred = remember(settings.wallpaperId, settings.mediaRev, settings.blur) { WallpaperStore.blurred(context, settings) }
+    val blurStep = kotlin.math.round(settings.blur * 20f) / 20f
+    val blurred = remember(settings.wallpaperId, settings.mediaRev, blurStep) {
+        WallpaperStore.blurred(context, settings.copy(blur = blurStep)) }
     val tilt = rememberTilt(settings.tiltEnabled,
         settings.dynamicEffect in intArrayOf(1, 2, 3, 5, 6) || settings.petEnabled,
         settings.wiggleBounciness, settings.tiltSensitivity)
@@ -227,7 +230,7 @@ fun CanvasPreview(
             val videoMode = settings.wallpaperSource == 2 && WallpaperStore.hasVideo(context)
             if (videoMode) {
                 VideoWallpaper(Modifier.fillMaxSize(),
-                    parallaxX = if (settings.tiltEnabled) -tilt.tiltX * 14f else 0f, rev = settings.mediaRev)
+                    parallaxX = 0f, rev = settings.mediaRev)
             }
             GlassClock(
                 settings = settings.copy(clockY = 0.13f, clockSize = settings.clockSize * 0.94f),
@@ -237,12 +240,11 @@ fun CanvasPreview(
                 dateText = if (settings.showDate) ClockFormat.date(now, long = true) else null,
                 amPm = if (settings.hour24) null else ClockFormat.amPm(now.hour),
                 progress = if (aodPage) 0f else 1f, sweep = -1f, modifier = Modifier.fillMaxSize(),
-                tiltX = tilt.tiltX, tiltY = tilt.tiltY, impulse = tilt.impulse,
-                phase = tilt.phase,
                 mask = if (settings.effectArea == 1 || settings.depthEnabled) holder.bitmap else null,
-                maskVersion = holder.version,
-                wiggleX = tilt.wiggleX, wiggleY = tilt.wiggleY,
-                flipNext = flip.next, flipProgress = flip.progress, flipDirection = flip.direction,
+                // While brushing, don't recompute mask weights per stroke
+                // event (jank); they refresh when the brush screen closes.
+                maskVersion = if (gesture == PreviewGesture.Brush) 0 else holder.version,
+                tiltSnapshot = tilt, flipState = flip,
                 videoMode = videoMode, hour = now.hour,
                 info = infoOverride ?: RealData.sceneInfo(context, settings),
             )
@@ -407,7 +409,19 @@ fun EffectsTab(
         androidx.compose.runtime.mutableIntStateOf(if (initialSub >= 0) initialSub else 1) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PanelTabs(listOf("Combinations", "Dynamic effects", "Effect area", "Decorate"), sub) { sub = it }
-        if (sub == 0) SectionCard(1, "Combinations", "One tap sets effect, filter and tint together") {
+        // v2.2: tab content slides/fades with spring (was instant swap).
+        androidx.compose.animation.AnimatedContent(targetState = sub, label = "panelTab",
+            transitionSpec = {
+                val dir = if (targetState >= initialState) 1 else -1
+                (androidx.compose.animation.slideInHorizontally(
+                    spring(dampingRatio = 0.88f, stiffness = 380f)) { dir * it / 3 } +
+                    androidx.compose.animation.fadeIn(spring(stiffness = 380f)))
+                    .togetherWith(androidx.compose.animation.slideOutHorizontally(
+                        spring(dampingRatio = 0.9f, stiffness = 420f)) { -dir * it / 3 } +
+                        androidx.compose.animation.fadeOut(spring(stiffness = 420f)))
+            }) { s ->
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (s == 0) SectionCard(1, "Combinations", "One tap sets effect, filter and tint together") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Presets.ALL.forEach { preset ->
@@ -435,7 +449,7 @@ fun EffectsTab(
                     }
                 }
             }
-        if (sub == 1) SectionCard(2, "Dynamic effect", "When the phone moves") {
+        if (s == 1) SectionCard(2, "Dynamic effect", "When the phone moves") {
                 if (settings.wallpaperSource == 2) {
                     Text("Video mode: Wiggle pauses; Glint/Glowing still work.",
                         fontSize = 11.5.sp, color = Accent2)
@@ -476,9 +490,8 @@ fun EffectsTab(
                             }
                         }
                     }
-                Text("Flip Cards is in the Wallpaper tab.", fontSize = 11.5.sp, color = Muted)
             }
-        if (sub == 1) SectionCard(3, "${LuminaSettings.EFFECT_NAMES[settings.dynamicEffect]} controls",
+        if (s == 1) SectionCard(3, "${LuminaSettings.EFFECT_NAMES[settings.dynamicEffect]} controls",
                 "Only the selected effect's controls, live in the preview") {
                 when (settings.dynamicEffect) {
                     LuminaSettings.EFFECT_WIGGLE -> {
@@ -512,7 +525,7 @@ fun EffectsTab(
                         fontSize = 12.sp, color = Muted, lineHeight = 16.sp)
                 }
             }
-        if (sub == 2) SectionCard(4, "Effect area", "Full screen or brushed") {
+        if (s == 2) SectionCard(4, "Effect area", "Full screen or brushed") {
                 SegmentedRow(listOf("Full image", "Custom"), settings.effectArea,
                     "Effect area") { area ->
                     update(settings.copy(effectArea = area))
@@ -543,7 +556,7 @@ fun EffectsTab(
                     }
                 }
             }
-        if (sub == 2) SectionCard(5, "Depth", "Clock behind subject") {
+        if (s == 2) SectionCard(5, "Depth", "Clock behind subject") {
                 SettingSwitch("Depth — clock behind subject",
                     "Brush your subject, and it stands in front of the glass clock",
                     settings.depthEnabled) { on ->
@@ -568,7 +581,9 @@ fun EffectsTab(
             }
         // Filters/Stickers/Pet/Text: own tab entry, never stacked under
         // Dynamic effects (v2.1 recording fix).
-        if (sub == 3) DecorateTab(settings, update, scrollState, editor = editor)
+        if (s == 3) DecorateTab(settings, update, scrollState, editor = editor)
+        }
+        }
     }
 }
 
